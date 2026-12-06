@@ -543,10 +543,132 @@ input[type="text"]:focus {
   border-radius: 50%;
   display: inline-block;
 }
-.dot-vision { background: rgba(245, 158, 11, 0.75); }
-.dot-door-closed { background: #fb923c; }
-.dot-curtain { background: #a78bfa; }
+.dot-vision { background: rgba(245, 158, 11, 0.85); }
+.dot-door-locked { background: #f43f5e; }
+.dot-curtain { background: #c084fc; }
 .dot-noise { background: #f43f5e; }
+
+/* Home Cast Portraits */
+.home-cast {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+.cast-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(7, 12, 24, 0.72);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 999px;
+  padding: 5px 12px 5px 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
+}
+.cast-chip img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #f59e0b;
+}
+
+/* Mission Bar & Full Mission Card Modal */
+.key-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+  border: 1px solid #ffffff;
+}
+.arrow-sep {
+  color: var(--text-muted);
+  font-weight: 800;
+}
+.mission-card-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mission-step-box {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(7, 12, 24, 0.72);
+  border: 1.5px solid var(--border);
+}
+.mission-step-box.active {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.14);
+}
+.mission-step-box.completed {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.14);
+}
+.mission-step-num {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--accent-cyan);
+  line-height: 1.1;
+}
+.mission-step-title {
+  font-size: 15px;
+  font-weight: 800;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mission-step-desc {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+.key-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 13px;
+  border: 2px solid #ffffff;
+}
+.wish-emoji {
+  font-size: 18px;
+}
+
+/* Caught Alert Banner in Student Dock */
+.caught-alert {
+  background: rgba(244, 63, 94, 0.18);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+  color: #fecdd3;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* Guard Tabs with Portraits */
+.guard-tab-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guard-tab-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #f59e0b;
+  flex-shrink: 0;
+}
 
 /* SVG Interactive Styles */
 .zone-rect {

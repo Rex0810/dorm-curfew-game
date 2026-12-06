@@ -1,14 +1,14 @@
 import { ADJACENCY } from '../shared/mapData.js';
-import { computeAllGuardsVision, findShortestPath, getAdjacentDoors, getReachableNodes } from '../shared/rules.js';
+import { computeAllGuardsVision, findShortestPath, getReachableNodes, GUARD_MODES } from '../shared/rules.js';
 
 /**
- * 電腦玩家（AI Bot）決策模組：讓單人測試或人數不足時也能輕鬆開局
+ * 電腦玩家（AI Bot）決策模組 — 支援官方第二版規則（上鎖門、被抓回房、宿管最少 3 步）
  */
 export function runBotActionsForRoom(game) {
   let didAction = false;
 
   if (game.phase === 'student_turn') {
-    const vision = computeAllGuardsVision(game.guards, game.doors);
+    const vision = computeAllGuardsVision(game.guards);
     for (const s of game.getStudents()) {
       if (!s.isBot || s.pendingMove) continue;
       const move = decideStudentBotMove(game, s, vision);
@@ -29,33 +29,37 @@ export function runBotActionsForRoom(game) {
 }
 
 function decideStudentBotMove(game, student, vision) {
+  // If caught & visible, MUST walk 3-4 steps along shortest path toward own dorm
+  if (student.caught && student.visible) {
+    const full = findShortestPath(student.nodeId, student.dormNodeId, student.hasKey) || [student.nodeId];
+    const dist = full.length - 1;
+    const steps = Math.min(4, dist);
+    return { path: full.slice(0, steps + 1) };
+  }
+
   const goalNodeId = !student.hasKey
     ? student.keyNodeId
     : !student.hasWish
       ? student.wishNodeId
       : student.dormNodeId;
 
-  const spath = findShortestPath(student.nodeId, goalNodeId) || [student.nodeId];
+  const spath = findShortestPath(student.nodeId, goalNodeId, student.hasKey) || [student.nodeId];
 
-  // Distance to nearest guard
   let nearestGuardDist = 99;
   for (const g of game.guards) {
-    const p = findShortestPath(g.nodeId, student.nodeId);
+    const p = findShortestPath(g.nodeId, student.nodeId, true);
     if (p) nearestGuardDist = Math.min(nearestGuardDist, p.length - 1);
   }
 
-  // Pick step budget: faster on Turn 1 or when far from guards, sneakier when close
   let desiredMax = 4;
   if (game.round === 1 || nearestGuardDist >= 6) desiredMax = 5;
   else if (nearestGuardDist <= 3) desiredMax = 2;
 
-  // Try stopping directly on goal if reachable within 5 steps
   const distToGoal = spath.length - 1;
   if (distToGoal <= 5 && !vision.visibleNodes.has(goalNodeId)) {
-    return buildSafeToggle(game, spath);
+    return { path: spath };
   }
 
-  // Follow shortest path while avoiding ending inside guard vision
   let bestLen = Math.min(spath.length, desiredMax + 1);
   while (bestLen > 1 && vision.visibleNodes.has(spath[bestLen - 1])) {
     bestLen--;
@@ -63,57 +67,41 @@ function decideStudentBotMove(game, student, vision) {
 
   let chosenPath = spath.slice(0, bestLen);
 
-  // If currently spotted or stuck in vision, pick any reachable node out of vision
+  // If stuck in guard vision, flee to any reachable safe node
   if (vision.visibleNodes.has(chosenPath[chosenPath.length - 1])) {
-    const reachable = getReachableNodes(student.nodeId, 4);
+    const reachable = getReachableNodes(student.nodeId, 4, student.hasKey);
     const safeNodes = Object.keys(reachable).filter((nid) => !vision.visibleNodes.has(nid));
     if (safeNodes.length > 0) {
       safeNodes.sort((a, b) => {
-        const pa = findShortestPath(a, goalNodeId)?.length ?? 99;
-        const pb = findShortestPath(b, goalNodeId)?.length ?? 99;
+        const pa = findShortestPath(a, goalNodeId, student.hasKey)?.length ?? 99;
+        const pb = findShortestPath(b, goalNodeId, student.hasKey)?.length ?? 99;
         return pa - pb;
       });
-      chosenPath = findShortestPath(student.nodeId, safeNodes[0]) || [student.nodeId];
+      chosenPath = findShortestPath(student.nodeId, safeNodes[0], student.hasKey) || [student.nodeId];
     }
   }
 
-  return buildSafeToggle(game, chosenPath);
-}
-
-function buildSafeToggle(game, path) {
-  const endNode = path[path.length - 1];
-  let toggleDoorId = null;
-  // Close an open door right behind us if we just left a room/dorm
-  if (path.length >= 2) {
-    const prevNode = path[path.length - 2];
-    const adj = getAdjacentDoors(endNode);
-    const backDoor = adj.find((d) => d.to === prevNode);
-    if (backDoor && !game.doors[backDoor.edgeId]) {
-      // It will be opened as we walk through; toggle closes it back!
-      toggleDoorId = backDoor.edgeId;
-    }
-  }
-  return { path, toggleDoorId };
+  return { path: chosenPath };
 }
 
 function decideAndRunGuardBotTurn(game, guard, botPlayerId) {
-  const maxPatrol = 4 + guard.bonusSteps;
-  const maxSprint = 6 + guard.bonusSteps;
+  const walkMax = GUARD_MODES.walk.maxSteps + (guard.extraStepActive ? 1 : 0);
+  const runMax = GUARD_MODES.run.maxSteps + (guard.extraStepActive ? 1 : 0);
+  const minSteps = GUARD_MODES.walk.minSteps;
 
-  // 1. Visible student target
-  const visibleStudents = game.getStudents().filter((s) => s.visible);
+  const visibleStudents = game.getStudents().filter((s) => s.visible && !s.caught);
   let targetNode = null;
-  let allowSprint = false;
+  let allowRun = false;
 
   if (visibleStudents.length > 0) {
     visibleStudents.sort((a, b) => {
-      const da = findShortestPath(guard.nodeId, a.nodeId)?.length ?? 99;
-      const db = findShortestPath(guard.nodeId, b.nodeId)?.length ?? 99;
+      const da = findShortestPath(guard.nodeId, a.nodeId, true)?.length ?? 99;
+      const db = findShortestPath(guard.nodeId, b.nodeId, true)?.length ?? 99;
       return da - db;
     });
     targetNode = visibleStudents[0].nodeId;
-    const dist = (findShortestPath(guard.nodeId, targetNode)?.length ?? 99) - 1;
-    allowSprint = dist <= maxSprint && dist > maxPatrol;
+    const dist = (findShortestPath(guard.nodeId, targetNode, true)?.length ?? 99) - 1;
+    allowRun = dist <= runMax && dist > walkMax;
   } else if (game.vanishedTokens.length > 0) {
     const v = game.vanishedTokens[0];
     targetNode = v.nextNodeId || v.nodeId;
@@ -121,27 +109,25 @@ function decideAndRunGuardBotTurn(game, guard, botPlayerId) {
     const mine = game.noiseTokens.find((n) => n.guardId === guard.id) || game.noiseTokens[0];
     targetNode = mine.nodeId;
   } else {
-    // Patrol hint loop
     const loop = guard.patrolHint || [];
     const idx = loop.indexOf(guard.nodeId);
-    const nextIdx = idx >= 0 ? (idx + 3) % loop.length : 0;
+    const nextIdx = idx >= 0 ? (idx + 4) % loop.length : 0;
     targetNode = loop[nextIdx] || ADJACENCY[guard.nodeId][0]?.to;
   }
 
-  const budget = allowSprint ? maxSprint : maxPatrol;
+  const budget = allowRun ? runMax : walkMax;
   if (targetNode && targetNode !== guard.nodeId) {
-    const spath = findShortestPath(guard.nodeId, targetNode);
+    const spath = findShortestPath(guard.nodeId, targetNode, true);
     if (spath && spath.length > 1) {
       const dest = spath[Math.min(spath.length - 1, budget)];
       const res = game.moveGuardStep(botPlayerId, { guardId: guard.id, targetNodeId: dest });
       if (res.gameOver || game.phase !== 'guard_turn') return;
 
-      // If someone got spotted mid-walk, try chasing them with remaining steps
       if (res.spottedEvents && res.spottedEvents.length > 0) {
-        const spotted = game.getStudents().find((s) => s.visible);
+        const spotted = game.getStudents().find((s) => s.visible && !s.caught);
         if (spotted) {
-          const chasePath = findShortestPath(guard.nodeId, spotted.nodeId);
-          const rem = maxSprint - guard.stepsUsed;
+          const chasePath = findShortestPath(guard.nodeId, spotted.nodeId, true);
+          const rem = runMax - guard.stepsUsed;
           if (chasePath && chasePath.length > 1 && rem > 0) {
             const chaseDest = chasePath[Math.min(chasePath.length - 1, rem)];
             game.moveGuardStep(botPlayerId, { guardId: guard.id, targetNodeId: chaseDest });
@@ -149,6 +135,17 @@ function decideAndRunGuardBotTurn(game, guard, botPlayerId) {
         }
       }
     }
+  }
+
+  // Ensure minimum 3 steps rule (official p.22)
+  let safety = 0;
+  while (game.phase === 'guard_turn' && guard.stepsUsed < minSteps && safety < 6) {
+    safety++;
+    const neighbors = ADJACENCY[guard.nodeId] || [];
+    if (neighbors.length === 0) break;
+    const pick = neighbors[safety % neighbors.length].to;
+    const res = game.moveGuardStep(botPlayerId, { guardId: guard.id, targetNodeId: pick });
+    if (res.gameOver || game.phase !== 'guard_turn') return;
   }
 
   if (game.phase === 'guard_turn' && !guard.finishedTurn) {

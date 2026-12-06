@@ -1,7 +1,6 @@
-import { KEYS, NODE_BY_ID, WISHES } from '/shared/mapData.js';
+import { ADJACENCY, KEY_BY_ID, NODE_BY_ID, WISH_BY_ID } from '/shared/mapData.js';
 import {
   findShortestPath,
-  getAdjacentDoors,
   getReachableNodes,
   getSpeedForSteps
 } from '/shared/rules.js';
@@ -19,22 +18,22 @@ const client = {
 
   // Local student planning state
   plannedPath: [],
-  queuedToggleDoorId: null,
-  selectedCardId: null,
-  selectedFakeCoinNodeId: null,
+  useBlessing: false,
+  selectedFakeGuardId: null,
+  selectedFakeNodeId: null,
 
   // Local guard selection
   activeGuardId: null,
 
-  // Sound / logs tracking
+  // UI state
   lastLogCount: 0,
   chatList: [],
-  dismissedGameOver: false
+  dismissedGameOver: false,
+  shownIntroMissionRound: false
 };
 
 const renderer = new MapRenderer($('map-svg-wrapper'), {
-  onNodeClick: handleNodeClick,
-  onDoorClick: handleDoorClick
+  onNodeClick: handleNodeClick
 });
 
 // ========================
@@ -49,7 +48,7 @@ function showToast(text, kind = 'info') {
   setTimeout(() => {
     div.style.opacity = '0';
     setTimeout(() => div.remove(), 220);
-  }, 2800);
+  }, 3000);
 }
 
 function showScreen(name) {
@@ -73,6 +72,14 @@ function saveSession() {
 
 function clearSession() {
   sessionStorage.removeItem('dorm_curfew_session');
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 // ========================
@@ -195,7 +202,6 @@ function handleStateUpdate(nextState) {
   const prevState = client.state;
   client.state = nextState;
 
-  // Sound cues on new logs
   const logs = nextState.logs || [];
   if (logs.length > client.lastLogCount && prevState) {
     const recent = logs.slice(client.lastLogCount);
@@ -211,7 +217,6 @@ function handleStateUpdate(nextState) {
   }
   client.lastLogCount = logs.length;
 
-  // Reset local planning when entering a new student turn/subturn
   const turnChanged =
     !prevState ||
     prevState.phase !== nextState.phase ||
@@ -220,6 +225,8 @@ function handleStateUpdate(nextState) {
 
   if (nextState.phase === 'lobby') {
     client.dismissedGameOver = false;
+    client.shownIntroMissionRound = false;
+    $('mission-modal').classList.add('hidden');
     showScreen('lobby');
     renderLobby();
     return;
@@ -230,19 +237,31 @@ function handleStateUpdate(nextState) {
   const selfStudent = nextState.students?.find((s) => s.id === nextState.selfId);
   if (nextState.phase === 'student_turn' && selfStudent) {
     if (turnChanged || client.plannedPath.length === 0 || client.plannedPath[0] !== selfStudent.nodeId) {
-      client.plannedPath = [selfStudent.nodeId];
-      client.queuedToggleDoorId = null;
-      client.selectedCardId = null;
-      client.selectedFakeCoinNodeId = null;
+      // Auto-suggest shortest path if caught & visible!
+      if (selfStudent.caught && selfStudent.visible) {
+        const sp = findShortestPath(selfStudent.nodeId, selfStudent.dormNodeId, selfStudent.hasKey) || [selfStudent.nodeId];
+        const autoSteps = Math.min(4, sp.length - 1);
+        client.plannedPath = sp.slice(0, autoSteps + 1);
+      } else {
+        client.plannedPath = [selfStudent.nodeId];
+      }
+      client.useBlessing = false;
+      client.selectedFakeGuardId = null;
+      client.selectedFakeNodeId = null;
+    }
+
+    // Show Secret Mission Card popup once on fresh game start so student immediately knows their Key & Contraband!
+    if (!client.shownIntroMissionRound && nextState.round === 1 && nextState.studentSubTurn === 1) {
+      client.shownIntroMissionRound = true;
+      openMissionModal(selfStudent);
     }
   } else {
     client.plannedPath = [];
-    client.queuedToggleDoorId = null;
-    client.selectedCardId = null;
-    client.selectedFakeCoinNodeId = null;
+    client.useBlessing = false;
+    client.selectedFakeGuardId = null;
+    client.selectedFakeNodeId = null;
   }
 
-  // Pick default active guard for guard controller
   if (nextState.phase === 'guard_turn' && nextState.selfTeam === 'guard') {
     const myGuards = nextState.guards.filter((g) => g.controllerId === nextState.selfId);
     const current = myGuards.find((g) => g.id === client.activeGuardId && !g.finishedTurn);
@@ -270,12 +289,10 @@ function renderLobby() {
   const me = s.players.find((p) => p.id === s.selfId);
   const isHost = s.hostPlayerId === s.selfId;
 
-  // Role preference buttons
   document.querySelectorAll('#role-selector .role-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.role === (me?.preferredRole || 'auto'));
   });
 
-  // Player list
   const roleNames = { auto: '隨機', student: '想當學生 🌙', guard: '想當宿管 🔦' };
   const listEl = $('lobby-player-list');
   listEl.innerHTML = '';
@@ -307,13 +324,65 @@ function renderLobby() {
 }
 
 // ========================
+// Mission Card Modal (Student)
+// ========================
+function openMissionModal(selfStudent) {
+  if (!selfStudent) return;
+  const keyObj = KEY_BY_ID[selfStudent.keyId];
+  const wishObj = WISH_BY_ID[selfStudent.wishId];
+  const dormLabel = NODE_BY_ID[selfStudent.dormNodeId]?.label || '寢室';
+
+  $('mission-modal-body').innerHTML = `
+    <div class="mission-card-hero">
+      <div class="mission-step-box ${selfStudent.hasKey ? 'completed' : 'active'}">
+        <div class="mission-step-num">①</div>
+        <div class="mission-step-content">
+          <div class="mission-step-title">
+            <span class="key-swatch" style="background:${keyObj?.color || '#eab308'}">🔑</span>
+            取得你的專屬「${keyObj?.name || '鑰匙'}」
+          </div>
+          <div class="mission-step-desc">
+            地點：<strong>${keyObj?.locationName || ''}</strong>（須剛好停在該格結束移動）<br/>
+            ${selfStudent.hasKey ? '<span style="color:#34d399;font-weight:800;">✅ 已取得！你現在可自由通行所有上鎖門 🔒</span>' : '⚠️ 取得前不可通行上鎖門 🔒，也不可拾取別人的顏色鑰匙'}
+          </div>
+        </div>
+      </div>
+
+      <div class="mission-step-box ${selfStudent.hasWish ? 'completed' : selfStudent.hasKey ? 'active' : ''}">
+        <div class="mission-step-num">②</div>
+        <div class="mission-step-content">
+          <div class="mission-step-title">
+            <span class="wish-emoji">${wishObj?.icon || '★'}</span>
+            取得違禁品「${wishObj?.itemName || ''}」
+          </div>
+          <div class="mission-step-desc">
+            地點：<strong>${wishObj?.roomName || ''}</strong>（須先有鑰匙並停在該格結束移動）<br/>
+            ${selfStudent.hasWish ? '<span style="color:#34d399;font-weight:800;">✅ 違禁品到手！趕快溜回寢室！</span>' : '若拿完後被宿管抓到，違禁品會被沒收須重新來拿'}
+          </div>
+        </div>
+      </div>
+
+      <div class="mission-step-box ${selfStudent.hasKey && selfStudent.hasWish ? 'active' : ''}">
+        <div class="mission-step-num">③</div>
+        <div class="mission-step-content">
+          <div class="mission-step-title">🏠 安全返回「${dormLabel}」</div>
+          <div class="mission-step-desc">帶著鑰匙與違禁品停回自己的寢室即立刻獲勝！（在自己寢室內不會被抓）</div>
+        </div>
+      </div>
+    </div>
+    <button id="btn-mission-ok" class="btn btn-primary btn-lg" style="margin-top:12px;">明白了，開始潛行！</button>
+  `;
+  $('mission-modal').classList.remove('hidden');
+  $('btn-mission-ok')?.addEventListener('click', () => $('mission-modal').classList.add('hidden'));
+}
+
+// ========================
 // Game Rendering
 // ========================
 function renderGame() {
   const s = client.state;
   const selfStudent = s.students?.find((st) => st.id === s.selfId);
 
-  // Top HUD
   $('hud-round').textContent = `R${s.round}/${s.maxRounds}`;
   const phaseEl = $('hud-phase');
   if (s.phase === 'student_turn') {
@@ -329,21 +398,15 @@ function renderGame() {
   }
   $('hud-score').textContent = `🚨 ${s.guardCaptureScore}/${s.guardCaptureTarget}`;
 
-  // Status Banner
   renderStatusBanner(s, selfStudent);
 
-  // Compute interactive map overlays
   const interaction = computeMapInteraction(s, selfStudent);
   renderer.render(s, interaction);
 
-  // Bottom Action Dock
   renderActionDock(s, selfStudent);
-
-  // Drawer contents
   renderLogs(s);
   renderPlayerStatus(s);
 
-  // Game Over Modal
   const showOver = s.phase === 'finished' && !client.dismissedGameOver;
   $('gameover-modal').classList.toggle('hidden', !showOver);
   if (s.phase === 'finished' && s.winner) {
@@ -355,11 +418,14 @@ function renderGame() {
     const sum = $('gameover-summary');
     sum.innerHTML = s.students
       .map((st) => {
-        const w = WISHES.find((x) => x.id === st.wishId);
+        const k = KEY_BY_ID[st.keyId];
+        const w = WISH_BY_ID[st.wishId];
         const pos = NODE_BY_ID[st.nodeId]?.label || '?';
         return `<div>
-          <strong style="color:${st.color}">${escapeHtml(st.name)}</strong>
-          （終點：${pos}）｜鑰匙 ${st.hasKey ? '✅' : '❌'}｜${w?.name || '目標'} ${st.hasWish ? '✅' : '❌'}｜被抓 ${st.timesCaught} 次
+          <strong style="color:${st.color}">${escapeHtml(st.name)}</strong>（${pos}）
+          ｜<span style="color:${k?.color || '#fff'}">${k?.name || '鑰匙'}</span> ${st.hasKey ? '✅' : '❌'}
+          ｜${w?.icon || ''}${w?.itemName || '違禁品'} ${st.hasWish ? '✅' : '❌'}
+          ｜被抓 ${st.timesCaught} 次
         </div>`;
       })
       .join('');
@@ -369,8 +435,8 @@ function renderGame() {
 function renderStatusBanner(s, selfStudent) {
   const banner = $('status-banner');
   if (s.selfTeam === 'student' && selfStudent) {
-    const keyObj = KEYS.find((k) => k.id === selfStudent.keyId);
-    const wishObj = WISHES.find((w) => w.id === selfStudent.wishId);
+    const keyObj = KEY_BY_ID[selfStudent.keyId];
+    const wishObj = WISH_BY_ID[selfStudent.wishId];
     const dormLabel = NODE_BY_ID[selfStudent.dormNodeId]?.label || '寢室';
 
     const step1Cls = selfStudent.hasKey ? 'done' : 'current';
@@ -379,21 +445,25 @@ function renderStatusBanner(s, selfStudent) {
 
     banner.innerHTML = `
       <div class="mission-steps">
-        <span class="m-step ${step1Cls}">🔑 ${keyObj?.name.split('・')[0] || '鑰匙'}</span>
-        <span>→</span>
-        <span class="m-step ${step2Cls}">${wishObj?.icon || '★'} ${wishObj?.name.split('・')[0] || '目標'}</span>
-        <span>→</span>
+        <span class="m-step ${step1Cls}" style="${!selfStudent.hasKey ? `border-color:${keyObj?.color};` : ''}">
+          <i class="key-dot" style="background:${keyObj?.color || '#eab308'}"></i>
+          ${keyObj?.name || '鑰匙'}(${keyObj?.locationName || ''})
+        </span>
+        <span class="arrow-sep">→</span>
+        <span class="m-step ${step2Cls}">${wishObj?.icon || '★'} ${wishObj?.roomName || ''}・${wishObj?.itemName || ''}</span>
+        <span class="arrow-sep">→</span>
         <span class="m-step ${step3Cls}">🏠 回${dormLabel}</span>
       </div>
-      ${selfStudent.visible ? '<span style="color:#fda4af;font-weight:800;">🚨 現形中</span>' : ''}
+      <button id="btn-open-mission-card" class="btn btn-outline btn-xs">🃏 任務卡</button>
     `;
+    $('btn-open-mission-card')?.addEventListener('click', () => openMissionModal(selfStudent));
   } else if (s.selfTeam === 'guard') {
     const submittedCount = s.students.filter((st) => st.submitted).length;
     const msg =
       s.phase === 'student_turn'
-        ? `⏳ 等待偷溜學生行動（已鎖定 ${submittedCount}/${s.students.length}）`
-        : '🔦 輪到宿管巡邏！點格子移動、點門開關、追捕違規學生！';
-    banner.innerHTML = `<span>${msg}</span><span>🎯 目標 ${s.guardCaptureTarget} 次抓捕</span>`;
+        ? `⏳ 等待偷溜學生潛行（已鎖定 ${submittedCount}/${s.students.length}）`
+        : '🔦 輪到宿管巡邏！點擊格子移動，手電筒箭頭顯示面向方位！';
+    banner.innerHTML = `<span>${msg}</span><span>🎯 抓捕目標 ${s.guardCaptureTarget} 次</span>`;
   } else {
     banner.innerHTML = `<span>🌙 午夜宵禁大作戰</span>`;
   }
@@ -402,49 +472,45 @@ function renderStatusBanner(s, selfStudent) {
 function computeMapInteraction(s, selfStudent) {
   const interaction = {
     plannedPath: [],
-    reachablePatrol: {},
-    reachableSprint: {},
-    toggleableDoorIds: new Set(),
-    queuedToggleDoorId: client.queuedToggleDoorId,
-    fakeCoinTargets: new Set(),
-    selectedFakeCoinNodeId: client.selectedFakeCoinNodeId,
+    reachablePrimary: {},
+    reachableSecondary: {},
+    fakeNoiseTargets: new Set(),
+    selectedFakeNoiseNodeId: client.selectedFakeNodeId,
     activeGuardId: client.activeGuardId
   };
 
   if (s.phase === 'student_turn' && selfStudent && !selfStudent.submitted) {
-    const hasSprint = client.selectedCardId === 'sprint_boost';
-    const maxSteps = hasSprint ? 6 : 5;
+    const hasExtraStep = client.useBlessing && selfStudent.blessing?.id === 'extra_step';
+    const maxSteps = hasExtraStep ? 6 : 5;
     const currentPath = client.plannedPath.length > 0 ? client.plannedPath : [selfStudent.nodeId];
     const endNode = currentPath[currentPath.length - 1];
     const remSteps = maxSteps - (currentPath.length - 1);
 
     interaction.plannedPath = currentPath;
 
-    if (client.selectedCardId === 'fake_coin') {
-      const targets = getReachableNodes(endNode, 2);
-      interaction.fakeCoinTargets = new Set(Object.keys(targets));
+    if (client.useBlessing && selfStudent.blessing?.id === 'fake_noise') {
+      const targets = new Set();
+      for (const g of s.guards) {
+        for (const adj of ADJACENCY[g.nodeId] || []) {
+          targets.add(adj.to);
+        }
+      }
+      interaction.fakeNoiseTargets = targets;
     } else if (remSteps > 0) {
-      interaction.reachablePatrol = getReachableNodes(endNode, remSteps);
-    }
-
-    for (const d of getAdjacentDoors(endNode)) {
-      interaction.toggleableDoorIds.add(d.edgeId);
+      interaction.reachablePrimary = getReachableNodes(endNode, remSteps, selfStudent.hasKey);
     }
   } else if (s.phase === 'guard_turn' && s.selfTeam === 'guard') {
     const activeGuard = s.guards.find(
       (g) => g.id === client.activeGuardId && g.controllerId === s.selfId && !g.finishedTurn
     );
     if (activeGuard) {
-      const remPatrol = Math.max(0, activeGuard.patrolLimit - activeGuard.stepsUsed);
-      const remSprint = Math.max(0, activeGuard.sprintLimit - activeGuard.stepsUsed);
-      if (remPatrol > 0) {
-        interaction.reachablePatrol = getReachableNodes(activeGuard.nodeId, remPatrol);
+      const remWalk = Math.max(0, activeGuard.walkLimit - activeGuard.stepsUsed);
+      const remRun = Math.max(0, activeGuard.runLimit - activeGuard.stepsUsed);
+      if (remWalk > 0) {
+        interaction.reachablePrimary = getReachableNodes(activeGuard.nodeId, remWalk, true);
       }
-      if (remSprint > 0) {
-        interaction.reachableSprint = getReachableNodes(activeGuard.nodeId, remSprint);
-      }
-      for (const d of getAdjacentDoors(activeGuard.nodeId)) {
-        interaction.toggleableDoorIds.add(d.edgeId);
+      if (remRun > 0) {
+        interaction.reachableSecondary = getReachableNodes(activeGuard.nodeId, remRun, true);
       }
     }
   }
@@ -473,15 +539,15 @@ function renderActionDock(s, selfStudent) {
     return;
   }
 
-  // Student Dock
+  // Student Action Dock
   if (s.selfTeam === 'student' && selfStudent) {
     if (s.phase === 'guard_turn') {
       const noiseInfo = selfStudent.lastNoiseRoll
-        ? `🎲 上輪噪音：擲出 ${selfStudent.lastNoiseRoll.die} + (${selfStudent.lastNoiseRoll.mod}) = ${selfStudent.lastNoiseRoll.total}${selfStudent.lastNoiseRoll.heard ? '（⚠️ 被聽見！）' : '（安全無聲）'}`
-        : '🤫 保持低調，觀察教官與舍監動向…';
+        ? `🎲 階段 1c 噪音：擲出 ${selfStudent.lastNoiseRoll.die} + (${selfStudent.lastNoiseRoll.mod >= 0 ? '+' : ''}${selfStudent.lastNoiseRoll.mod}) = ${selfStudent.lastNoiseRoll.total}${selfStudent.lastNoiseRoll.heard ? '（⚠️ 被宿管聽見！）' : '（安全無聲）'}`
+        : '🤫 保持低調，觀察總教官與值班舍監的巡邏方向…';
       dock.innerHTML = `
         <div class="dock-row">
-          <div class="dock-info">🔦 宿管正在巡邏中…</div>
+          <div class="dock-info">🔦 宿管正在巡邏中…${selfStudent.caught ? '（🚨 被抓回房中）' : ''}</div>
         </div>
         <div class="dock-sub">${noiseInfo}</div>
       `;
@@ -494,74 +560,68 @@ function renderActionDock(s, selfStudent) {
         <div class="dock-row">
           <div class="dock-info">✅ 已鎖定本回合行動！等待其他同學（${doneCount}/${s.students.length}）</div>
         </div>
-        <div class="dock-sub">所有人鎖定後會同步移動並結算噪音與視線。</div>
+        <div class="dock-sub">所有人鎖定後同步移動、翻開移動卡並進行階段 1c 噪音擲骰。</div>
       `;
       return;
     }
 
-    const hasSprint = client.selectedCardId === 'sprint_boost';
-    const maxSteps = hasSprint ? 6 : 5;
+    const hasExtraStep = client.useBlessing && selfStudent.blessing?.id === 'extra_step';
+    const maxSteps = hasExtraStep ? 6 : 5;
     const steps = Math.max(0, client.plannedPath.length - 1);
-    const speed = getSpeedForSteps(steps, hasSprint);
-    const extraSilent = client.selectedCardId === 'quiet_socks' ? -3 : 0;
-    const finalNoiseMod = (speed?.noiseMod ?? 0) + extraSilent;
+    const speed = getSpeedForSteps(steps, hasExtraStep);
+    const extraQuiet = client.useBlessing && selfStudent.blessing?.id === 'quiet_shift' ? -1 : 0;
+    const finalMod = (speed?.noiseMod ?? 0) + extraQuiet;
+    const modStr = finalMod >= 0 ? `+${finalMod}` : `${finalMod}`;
     const endLabel = NODE_BY_ID[client.plannedPath[client.plannedPath.length - 1]]?.label || '';
 
-    const cardsHtml = (selfStudent.cards || [])
-      .map((c) => {
-        const sel = client.selectedCardId === c.id ? 'selected' : '';
-        const used = c.used ? 'used' : '';
-        return `<button class="item-chip ${sel} ${used}" data-student-card="${c.id}" ${c.used ? 'disabled' : ''} title="${escapeHtml(c.desc)}">${c.icon} ${escapeHtml(c.name)}</button>`;
-      })
-      .join('');
-
-    const coinHint =
-      client.selectedCardId === 'fake_coin'
-        ? `<div class="dock-sub" style="color:#fde047;">🪙 請點擊地圖上黃色圈選的格子作為假噪音落點${client.selectedFakeCoinNodeId ? `（已選：${NODE_BY_ID[client.selectedFakeCoinNodeId]?.label}）` : ''}</div>`
+    const caughtBanner =
+      selfStudent.caught && selfStudent.visible
+        ? `<div class="caught-alert">🚨 你在宿管視線內已被抓到！本回合須步行（3–4 格）沿最短路徑往自己寢室走（離開宿管視線就會解除！）。</div>`
         : '';
 
-    const doorHint = client.queuedToggleDoorId
-      ? `<span style="color:#38bdf8;">｜🚪 將順手開關相鄰房門</span>`
-      : '';
+    const bless = selfStudent.blessing;
+    const blessHtml =
+      bless && !selfStudent.caught
+        ? `<div class="card-strip">
+            <button id="btn-student-blessing" class="item-chip ${client.useBlessing ? 'selected' : ''} ${bless.used ? 'used' : ''}" ${bless.used ? 'disabled' : ''}>
+              ${bless.icon} 祝福卡：${escapeHtml(bless.name)}
+            </button>
+            <span class="dock-sub" style="align-self:center;">${escapeHtml(bless.desc)}</span>
+          </div>`
+        : '';
+
+    const fakeHint =
+      client.useBlessing && bless?.id === 'fake_noise'
+        ? `<div class="dock-sub" style="color:#fde047;">🪙 請點擊地圖上「宿管身旁黃色圓圈」放置假噪音${client.selectedFakeNodeId ? `（已選：${NODE_BY_ID[client.selectedFakeNodeId]?.label}）` : ''}</div>`
+        : '';
 
     dock.innerHTML = `
+      ${caughtBanner}
       <div class="dock-row">
-        <div class="dock-info">📍 ${endLabel}｜${speed?.name || ''}（${steps}/${maxSteps} 步｜噪音 ${finalNoiseMod}）${doorHint}</div>
+        <div class="dock-info">📍 ${endLabel}｜${speed?.name || ''}（${steps}/${maxSteps} 步｜噪音 ${modStr}）</div>
       </div>
-      ${coinHint}
-      ${cardsHtml ? `<div class="card-strip">${cardsHtml}</div>` : ''}
+      ${fakeHint}
+      ${blessHtml}
       <div class="dock-actions">
         <button id="btn-undo-step" class="btn btn-secondary btn-sm" ${steps === 0 ? 'disabled' : ''}>↩ 退一步</button>
-        <button id="btn-clear-path" class="btn btn-secondary btn-sm" ${steps === 0 && !client.queuedToggleDoorId ? 'disabled' : ''}>重選</button>
+        <button id="btn-clear-path" class="btn btn-secondary btn-sm" ${steps === 0 ? 'disabled' : ''}>重選</button>
         <button id="btn-confirm-student" class="btn btn-emerald btn-grow">✓ 鎖定移動</button>
       </div>
     `;
 
-    dock.querySelectorAll('[data-student-card]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cid = btn.dataset.studentCard;
-        if (client.selectedCardId === cid) {
-          client.selectedCardId = null;
-          client.selectedFakeCoinNodeId = null;
-        } else {
-          client.selectedCardId = cid;
-          client.selectedFakeCoinNodeId = null;
-          const cardObj = selfStudent.cards.find((x) => x.id === cid);
-          if (cardObj) showToast(`${cardObj.icon} ${cardObj.name}：${cardObj.desc}`);
-        }
-        // Trim path if unselecting sprint while at 6 steps
-        if (client.selectedCardId !== 'sprint_boost' && client.plannedPath.length > 6) {
-          client.plannedPath = client.plannedPath.slice(0, 6);
-        }
-        renderGame();
-      });
+    $('btn-student-blessing')?.addEventListener('click', () => {
+      client.useBlessing = !client.useBlessing;
+      client.selectedFakeGuardId = null;
+      client.selectedFakeNodeId = null;
+      if (!client.useBlessing && client.plannedPath.length > 6) {
+        client.plannedPath = client.plannedPath.slice(0, 6);
+      }
+      renderGame();
     });
 
     $('btn-undo-step')?.addEventListener('click', () => {
       if (client.plannedPath.length > 1) {
         client.plannedPath.pop();
-        client.queuedToggleDoorId = null;
-        client.selectedFakeCoinNodeId = null;
         sfx.step();
         renderGame();
       }
@@ -569,23 +629,21 @@ function renderActionDock(s, selfStudent) {
 
     $('btn-clear-path')?.addEventListener('click', () => {
       client.plannedPath = [selfStudent.nodeId];
-      client.queuedToggleDoorId = null;
-      client.selectedFakeCoinNodeId = null;
       renderGame();
     });
 
     $('btn-confirm-student')?.addEventListener('click', () => {
-      if (client.selectedCardId === 'fake_coin' && !client.selectedFakeCoinNodeId) {
-        showToast('請先在地圖上點選要丟硬幣的目標格！', 'error');
+      if (client.useBlessing && selfStudent.blessing?.id === 'fake_noise' && !client.selectedFakeNodeId) {
+        showToast('請先點選宿管身旁黃色圓圈放置假噪音！', 'error');
         return;
       }
       send({
         type: 'student_move',
         payload: {
           path: client.plannedPath,
-          toggleDoorId: client.queuedToggleDoorId,
-          cardId: client.selectedCardId,
-          fakeNoiseNodeId: client.selectedFakeCoinNodeId
+          useBlessing: client.useBlessing,
+          fakeNoiseGuardId: client.selectedFakeGuardId,
+          fakeNoiseNodeId: client.selectedFakeNodeId
         }
       });
       sfx.step();
@@ -593,7 +651,7 @@ function renderActionDock(s, selfStudent) {
     return;
   }
 
-  // Guard Dock
+  // Guard Action Dock (with Character Portraits!)
   if (s.selfTeam === 'guard') {
     if (s.phase === 'student_turn') {
       const doneCount = s.students.filter((st) => st.submitted).length;
@@ -601,7 +659,7 @@ function renderActionDock(s, selfStudent) {
         <div class="dock-row">
           <div class="dock-info">🌙 偷溜學生正在規劃潛行路線（${doneCount}/${s.students.length} 已鎖定）</div>
         </div>
-        <div class="dock-sub">輪到宿管時，點擊藍色範圍可巡邏聆聽（≤4步），紅色虛線範圍為全力追捕（5–6步，不聽聲）。</div>
+        <div class="dock-sub">輪到宿管時，每位須走 3–4 步（步行可擲骰聆聽 👂）或 5–6 步（奔跑追捕 🏃，聽不到聲音）。</div>
       `;
       return;
     }
@@ -615,26 +673,41 @@ function renderActionDock(s, selfStudent) {
         const isDone = g.finishedTurn ? 'done' : '';
         const statusTxt = g.finishedTurn
           ? '已完成 ✓'
-          : g.sprintUsed
-            ? `追捕 ${g.stepsUsed}/${g.sprintLimit} 🏃`
-            : `巡邏 ${g.stepsUsed}/${g.patrolLimit} 👂`;
+          : g.stepsUsed < g.minSteps
+            ? `已走 ${g.stepsUsed} 步（最少 3 步）`
+            : g.ranThisTurn
+              ? `奔跑 ${g.stepsUsed}/${g.runLimit} 🏃`
+              : `步行 ${g.stepsUsed}/${g.walkLimit} 👂`;
         return `<button class="guard-tab-btn ${isAct} ${isDone}" data-select-guard="${g.id}">
-          <div>${g.name}</div>
-          <div style="font-size:11px;color:#94a3b8;">${statusTxt}</div>
+          <img class="guard-tab-avatar" src="${g.avatar}" alt="${g.name}" />
+          <div>
+            <div>${g.name}</div>
+            <div style="font-size:11px;color:#94a3b8;">${statusTxt}</div>
+          </div>
         </button>`;
       })
       .join('');
 
-    const guardCardsHtml = (s.guardCards || [])
-      .map((c) => {
-        const used = c.used ? 'used' : '';
-        return `<button class="item-chip ${used}" data-guard-card="${c.id}" ${c.used ? 'disabled' : ''} title="${escapeHtml(c.desc)}">${c.icon} ${escapeHtml(c.name)}</button>`;
-      })
-      .join('');
+    const bless = activeGuard?.blessing;
+    const blessHtml =
+      bless && activeGuard && !activeGuard.finishedTurn
+        ? `<div class="card-strip">
+            <button id="btn-guard-blessing" class="item-chip ${bless.used ? 'used' : ''}" ${bless.used ? 'disabled' : ''}>
+              ${bless.icon} ${activeGuard.name}祝福：${escapeHtml(bless.name)}
+            </button>
+            <span class="dock-sub" style="align-self:center;">${escapeHtml(bless.desc)}</span>
+          </div>`
+        : '';
 
     const allMyFinished = myGuards.every((g) => g.finishedTurn);
-    const remPatrol = activeGuard ? Math.max(0, activeGuard.patrolLimit - activeGuard.stepsUsed) : 0;
-    const remSprint = activeGuard ? Math.max(0, activeGuard.sprintLimit - activeGuard.stepsUsed) : 0;
+    const underMinGuards = myGuards.filter((g) => !g.finishedTurn && g.stepsUsed < g.minSteps);
+    const canEndAll = !allMyFinished && underMinGuards.length === 0;
+    const endBtnLabel = canEndAll
+      ? '✓ 結束巡邏並進行階段 2d 聆聽'
+      : `尚須移動：${underMinGuards.map((g) => `${g.name}(差${g.minSteps - g.stepsUsed}步)`).join('、')}`;
+
+    const remWalk = activeGuard ? Math.max(0, activeGuard.walkLimit - activeGuard.stepsUsed) : 0;
+    const remRun = activeGuard ? Math.max(0, activeGuard.runLimit - activeGuard.stepsUsed) : 0;
 
     dock.innerHTML = `
       <div class="guard-tabs">${tabsHtml}</div>
@@ -642,16 +715,14 @@ function renderActionDock(s, selfStudent) {
         ${
           allMyFinished
             ? '✅ 你負責的宿管均已完成巡邏，等待隊友…'
-            : activeGuard.finishedTurn
-              ? `${activeGuard.name} 已結束本輪，請切換另一位或完成巡邏。`
-              : `操作 <strong>${activeGuard.name}</strong>：藍圈剩 ${remPatrol} 步（保聽覺 👂）｜紅圈最多共剩 ${remSprint} 步（衝刺 🏃）｜點門可開關`
+            : `操作 <strong>${activeGuard.name}</strong>：藍圈步行剩 ${remWalk} 步（結束可擲骰聆聽 👂）｜紅圈奔跑總剩 ${remRun} 步（不聽聲 🏃）`
         }
       </div>
-      ${guardCardsHtml ? `<div class="card-strip">${guardCardsHtml}</div>` : ''}
+      ${blessHtml}
       <div class="dock-actions">
         ${
           !allMyFinished
-            ? `<button id="btn-end-all-guards" class="btn btn-amber btn-grow">✓ 結束本輪巡邏</button>`
+            ? `<button id="btn-end-all-guards" class="btn btn-amber btn-grow" ${canEndAll ? '' : 'disabled'}>${endBtnLabel}</button>`
             : ''
         }
       </div>
@@ -664,12 +735,9 @@ function renderActionDock(s, selfStudent) {
       });
     });
 
-    dock.querySelectorAll('[data-guard-card]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cid = btn.dataset.guardCard;
-        send({ type: 'guard_use_card', cardId: cid, targetGuardId: activeGuard?.id });
-        sfx.alert();
-      });
+    $('btn-guard-blessing')?.addEventListener('click', () => {
+      send({ type: 'guard_use_blessing', guardId: activeGuard.id });
+      sfx.alert();
     });
 
     $('btn-end-all-guards')?.addEventListener('click', () => {
@@ -686,67 +754,61 @@ function handleNodeClick(nodeId) {
   const s = client.state;
   if (!s) return;
 
-  // Student Path Planning
   if (s.phase === 'student_turn' && s.selfTeam === 'student') {
     const selfStudent = s.students.find((st) => st.id === s.selfId);
     if (!selfStudent || selfStudent.submitted) return;
 
-    const currentPath = client.plannedPath.length > 0 ? client.plannedPath : [selfStudent.nodeId];
-    const endNode = currentPath[currentPath.length - 1];
-
-    // If placing Fake Coin target
-    if (client.selectedCardId === 'fake_coin') {
-      const targets = getReachableNodes(endNode, 2);
-      if (targets[nodeId] !== undefined) {
-        client.selectedFakeCoinNodeId = nodeId;
+    // Placing fake noise next to a guard
+    if (client.useBlessing && selfStudent.blessing?.id === 'fake_noise') {
+      const hitGuard = s.guards.find((g) => (ADJACENCY[g.nodeId] || []).some((a) => a.to === nodeId));
+      if (hitGuard) {
+        client.selectedFakeGuardId = hitGuard.id;
+        client.selectedFakeNodeId = nodeId;
         sfx.noise();
         renderGame();
       } else {
-        showToast('硬幣只能丟在目前終點 2 步以內的格子', 'error');
+        showToast('假噪音只能放在宿管身旁相鄰的黃色圓圈格！', 'error');
       }
       return;
     }
 
-    // Tap own last node -> ignore
+    const currentPath = client.plannedPath.length > 0 ? client.plannedPath : [selfStudent.nodeId];
+    const endNode = currentPath[currentPath.length - 1];
+
     if (nodeId === endNode) return;
 
-    // Tap previous node -> undo 1 step
-    if (currentPath.length >= 2 && nodeId === currentPath[currentPath.length - 2]) {
-      client.plannedPath.pop();
-      client.queuedToggleDoorId = null;
-      sfx.step();
-      renderGame();
-      return;
-    }
-
-    const hasSprint = client.selectedCardId === 'sprint_boost';
-    const maxSteps = hasSprint ? 6 : 5;
+    // Allow stepping directly to an adjacent node (even backtracking, per official p.17!)
+    // Or tap previous node to undo when not intentionally backtracking? Wait: clicking "退一步" undoes,
+    // while tapping any reachable node extends along shortest path!
+    const hasExtraStep = client.useBlessing && selfStudent.blessing?.id === 'extra_step';
+    const maxSteps = hasExtraStep ? 6 : 5;
     const remSteps = maxSteps - (currentPath.length - 1);
     if (remSteps <= 0) {
       showToast(`已達本回合步數上限（${maxSteps} 步），可按「退一步」調整`, 'alert');
       return;
     }
 
-    const spath = findShortestPath(endNode, nodeId);
-    if (!spath || spath.length - 1 > remSteps) {
+    const spath = findShortestPath(endNode, nodeId, selfStudent.hasKey);
+    if (!spath) {
+      showToast('這條路有上鎖門 🔒，必須先取得你專屬顏色的鑰匙才能通過！', 'error');
+      return;
+    }
+    if (spath.length - 1 > remSteps) {
       showToast(`超出剩餘步數（還可走 ${remSteps} 步）`, 'error');
       return;
     }
 
     client.plannedPath = [...currentPath, ...spath.slice(1)];
-    client.queuedToggleDoorId = null;
     sfx.step();
     renderGame();
     return;
   }
 
-  // Guard Immediate Step Movement
   if (s.phase === 'guard_turn' && s.selfTeam === 'guard') {
     const guard = s.guards.find(
       (g) => g.id === client.activeGuardId && g.controllerId === s.selfId && !g.finishedTurn
     );
-    if (!guard) return;
-    if (nodeId === guard.nodeId) return;
+    if (!guard || nodeId === guard.nodeId) return;
 
     send({
       type: 'guard_step',
@@ -754,29 +816,6 @@ function handleNodeClick(nodeId) {
       targetNodeId: nodeId
     });
     sfx.step();
-  }
-}
-
-function handleDoorClick(edgeId) {
-  const s = client.state;
-  if (!s) return;
-
-  if (s.phase === 'student_turn' && s.selfTeam === 'student') {
-    const selfStudent = s.students.find((st) => st.id === s.selfId);
-    if (!selfStudent || selfStudent.submitted) return;
-    client.queuedToggleDoorId = client.queuedToggleDoorId === edgeId ? null : edgeId;
-    sfx.door();
-    renderGame();
-    return;
-  }
-
-  if (s.phase === 'guard_turn' && s.selfTeam === 'guard') {
-    const guard = s.guards.find(
-      (g) => g.id === client.activeGuardId && g.controllerId === s.selfId && !g.finishedTurn
-    );
-    if (!guard) return;
-    send({ type: 'guard_toggle_door', guardId: guard.id, edgeId });
-    sfx.door();
   }
 }
 
@@ -803,7 +842,8 @@ function renderPlayerStatus(s) {
     .map(
       (g) => `
       <div class="log-entry warn">
-        <strong>🔦 ${g.name}</strong>（${NODE_BY_ID[g.nodeId]?.label || ''}）｜${g.listening ? '👂 聆聽開啟' : '🏃 全力衝刺'}
+        <strong>🔦 ${g.name}</strong>（${NODE_BY_ID[g.nodeId]?.label || ''}）｜${g.ranThisTurn ? '🏃 奔跑中' : '👂 步行聆聽'}
+        ${g.lastListenRoll ? `｜上回聆聽骰：${g.lastListenRoll.total}` : ''}
       </div>`
     )
     .join('');
@@ -813,7 +853,7 @@ function renderPlayerStatus(s) {
       (st) => `
       <div class="log-entry" style="border-left-color:${st.color}">
         <strong>${escapeHtml(st.name)}</strong>${st.id === s.selfId ? ' (你)' : ''}
-        ｜${st.visible ? '🚨 現形中' : '🌙 隱藏中'}
+        ｜${st.caught ? '🚨 被抓回房中' : st.visible ? '❗ 現形中' : '🌙 隱藏中'}
         ｜上回：${st.lastSpeedName || '尚未移動'}
         ｜被抓 ${st.timesCaught} 次
       </div>`
@@ -835,14 +875,6 @@ function renderChat() {
     )
     .join('');
   box.scrollTop = box.scrollHeight;
-}
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 // ========================
@@ -892,7 +924,18 @@ $('btn-add-bot-student').addEventListener('click', () => send({ type: 'add_bot',
 $('btn-add-bot-guard').addEventListener('click', () => send({ type: 'add_bot', preferredRole: 'guard' }));
 $('btn-start-game').addEventListener('click', () => send({ type: 'start_game' }));
 
-// Map Zoom Controls
+// Map Zoom & Focus Controls
+$('btn-focus-me').addEventListener('click', () => {
+  const s = client.state;
+  if (!s) return;
+  if (s.selfTeam === 'student') {
+    const me = s.students.find((st) => st.id === s.selfId);
+    if (me?.nodeId) renderer.focusOnNode(me.nodeId, 520);
+  } else if (s.selfTeam === 'guard') {
+    const g = s.guards.find((x) => x.id === client.activeGuardId) || s.guards[0];
+    if (g?.nodeId) renderer.focusOnNode(g.nodeId, 540);
+  }
+});
 $('btn-zoom-in').addEventListener('click', () => renderer.zoom(0.8));
 $('btn-zoom-out').addEventListener('click', () => renderer.zoom(1.25));
 $('btn-zoom-reset').addEventListener('click', () => renderer.resetZoom());
@@ -904,7 +947,7 @@ $('btn-toggle-sound').addEventListener('click', () => {
   showToast(sfx.enabled ? '音效已開啟' : '音效已靜音');
 });
 
-// Rules Modal
+// Rules & Mission Modals
 const openRules = () => $('rules-modal').classList.remove('hidden');
 const closeRules = () => $('rules-modal').classList.add('hidden');
 $('btn-open-rules-home').addEventListener('click', openRules);
@@ -913,6 +956,11 @@ $('btn-open-rules-game').addEventListener('click', openRules);
 $('btn-close-rules').addEventListener('click', closeRules);
 $('rules-modal').addEventListener('click', (e) => {
   if (e.target === $('rules-modal')) closeRules();
+});
+
+$('btn-close-mission').addEventListener('click', () => $('mission-modal').classList.add('hidden'));
+$('mission-modal').addEventListener('click', (e) => {
+  if (e.target === $('mission-modal')) $('mission-modal').classList.add('hidden');
 });
 
 // Drawer Toggle & Tabs
@@ -946,16 +994,13 @@ $('chat-form').addEventListener('submit', (e) => {
   $('chat-input').value = '';
 });
 
-// Game Over Modal buttons
 $('btn-inspect-map').addEventListener('click', () => {
   client.dismissedGameOver = true;
   $('gameover-modal').classList.add('hidden');
 });
 $('btn-back-lobby').addEventListener('click', () => send({ type: 'reset_lobby' }));
 
-// ========================
-// Init: Pre-fill Name, URL Room Code, or Auto-Reconnect
-// ========================
+// Init
 const savedName = localStorage.getItem('dorm_curfew_name');
 if (savedName) $('input-name').value = savedName;
 

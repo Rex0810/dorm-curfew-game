@@ -278,20 +278,9 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    if (type === 'guard_toggle_door') {
-      const res = game.toggleGuardDoor(ws.playerId, {
-        guardId: msg.guardId,
-        edgeId: msg.edgeId
-      });
-      if (!res.ok) return sendJson(ws, { type: 'error', message: res.error });
-      broadcastRoomState(ws.roomCode);
-      return;
-    }
-
-    if (type === 'guard_use_card') {
-      const res = game.useGuardCard(ws.playerId, {
-        cardId: msg.cardId,
-        targetGuardId: msg.targetGuardId
+    if (type === 'guard_use_blessing') {
+      const res = game.useGuardBlessing(ws.playerId, {
+        guardId: msg.guardId
       });
       if (!res.ok) return sendJson(ws, { type: 'error', message: res.error });
       broadcastRoomState(ws.roomCode);

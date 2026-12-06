@@ -1,5 +1,6 @@
 import {
   EDGES,
+  KEY_BY_NODE,
   MAP_HEIGHT,
   MAP_WIDTH,
   NODE_BY_ID,
@@ -20,35 +21,130 @@ function el(tag, attrs = {}, text = null) {
 }
 
 const ZONE_FILLS = {
-  dorm: 'rgba(30, 41, 59, 0.85)',
-  hall: 'rgba(15, 23, 42, 0.92)',
-  wish: 'rgba(49, 46, 129, 0.42)',
-  office: 'rgba(120, 53, 15, 0.45)',
-  key_alcove: 'rgba(133, 77, 14, 0.34)',
-  yard: 'rgba(6, 78, 59, 0.36)',
-  cover: 'rgba(88, 28, 135, 0.48)'
+  dorm: '#1e293b',
+  hall: 'url(#hallTilePattern)',
+  wish: '#1e1b4b',
+  office: '#451a03',
+  key_alcove: '#3f2e10',
+  yard: '#064e3b',
+  cover: 'rgba(59, 7, 100, 0.72)'
 };
 
 const ZONE_STROKES = {
-  dorm: 'rgba(148, 163, 184, 0.34)',
-  hall: 'rgba(100, 116, 139, 0.28)',
-  wish: 'rgba(129, 140, 248, 0.5)',
-  office: 'rgba(245, 158, 11, 0.55)',
-  key_alcove: 'rgba(250, 204, 21, 0.45)',
-  yard: 'rgba(52, 211, 153, 0.42)',
-  cover: 'rgba(192, 132, 252, 0.65)'
+  dorm: 'rgba(148, 163, 184, 0.5)',
+  hall: 'rgba(100, 116, 139, 0.42)',
+  wish: 'rgba(129, 140, 248, 0.65)',
+  office: 'rgba(245, 158, 11, 0.75)',
+  key_alcove: 'rgba(250, 204, 21, 0.6)',
+  yard: 'rgba(52, 211, 153, 0.55)',
+  cover: 'rgba(192, 132, 252, 0.85)'
 };
 
+const STUDENT_HAIR_COLORS = ['#1e293b', '#451a03', '#312e81', '#831843', '#14532d', '#7c2d12'];
+
+/**
+ * 繪製精緻可愛的學生角色圓形 SVG 頭像（6 種區分造型與配色）
+ */
+function buildStudentAvatarGroup(cx, cy, r, color, avatarIndex = 0, isCaught = false) {
+  const g = el('g');
+  const hair = STUDENT_HAIR_COLORS[avatarIndex % STUDENT_HAIR_COLORS.length];
+
+  // Backdrop circle
+  g.appendChild(
+    el('circle', {
+      cx,
+      cy,
+      r,
+      fill: '#0f172a',
+      stroke: isCaught ? '#f43f5e' : color,
+      'stroke-width': 3.5
+    })
+  );
+
+  // Hoodie shoulders
+  g.appendChild(
+    el('path', {
+      d: `M ${cx - r * 0.68} ${cy + r * 0.66} Q ${cx} ${cy + r * 0.12} ${cx + r * 0.68} ${cy + r * 0.66} A ${r} ${r} 0 0 1 ${cx - r * 0.68} ${cy + r * 0.66} Z`,
+      fill: color
+    })
+  );
+
+  // Face
+  g.appendChild(
+    el('circle', {
+      cx,
+      cy: cy - r * 0.08,
+      r: r * 0.45,
+      fill: '#fde6c4'
+    })
+  );
+
+  // Hair cap
+  g.appendChild(
+    el('path', {
+      d: `M ${cx - r * 0.47} ${cy - r * 0.12} A ${r * 0.48} ${r * 0.48} 0 0 1 ${cx + r * 0.47} ${cy - r * 0.12} Q ${cx + r * 0.2} ${cy - r * 0.34} ${cx} ${cy - r * 0.24} Q ${cx - r * 0.25} ${cy - r * 0.36} ${cx - r * 0.47} ${cy - r * 0.12} Z`,
+      fill: hair
+    })
+  );
+
+  // Eyes (X_X nervous if caught, bright sneaky dots otherwise)
+  if (isCaught) {
+    g.appendChild(el('text', { x: cx, y: cy + 2, 'text-anchor': 'middle', fill: '#be123c', 'font-size': 11, 'font-weight': 900 }, '> <'));
+  } else {
+    g.appendChild(el('circle', { cx: cx - r * 0.17, cy: cy - r * 0.05, r: 2.3, fill: '#0f172a' }));
+    g.appendChild(el('circle', { cx: cx + r * 0.17, cy: cy - r * 0.05, r: 2.3, fill: '#0f172a' }));
+    // Smile
+    g.appendChild(
+      el('path', {
+        d: `M ${cx - 4} ${cy + 4} Q ${cx} ${cy + 7.5} ${cx + 4} ${cy + 4}`,
+        fill: 'none',
+        stroke: '#9a3412',
+        'stroke-width': 1.6,
+        'stroke-linecap': 'round'
+      })
+    );
+  }
+
+  return g;
+}
+
+/**
+ * 繪製高辨識度彩色鑰匙圖示
+ */
+function buildColoredKeyIcon(cx, cy, color, bg, collected = false) {
+  const g = el('g');
+  g.appendChild(
+    el('circle', {
+      cx,
+      cy,
+      r: 14,
+      fill: collected ? '#064e3b' : bg,
+      stroke: collected ? '#34d399' : color,
+      'stroke-width': 2.5
+    })
+  );
+  if (collected) {
+    g.appendChild(
+      el('text', { x: cx, y: cy + 5, 'text-anchor': 'middle', fill: '#6ee7b7', 'font-size': 15, 'font-weight': 900 }, '✓')
+    );
+    return g;
+  }
+  // Key bow + shaft
+  g.appendChild(el('circle', { cx: cx - 4, cy, r: 4.5, fill: 'none', stroke: '#ffffff', 'stroke-width': 2.2 }));
+  g.appendChild(el('line', { x1: cx + 0.5, y1: cy, x2: cx + 8.5, y2: cy, stroke: '#ffffff', 'stroke-width': 2.2, 'stroke-linecap': 'round' }));
+  g.appendChild(el('line', { x1: cx + 5.5, y1: cy, x2: cx + 5.5, y2: cy + 3.5, stroke: '#ffffff', 'stroke-width': 2 }));
+  g.appendChild(el('line', { x1: cx + 8, y1: cy, x2: cx + 8, y2: cy + 3.5, stroke: '#ffffff', 'stroke-width': 2 }));
+  return g;
+}
+
 export class MapRenderer {
-  constructor(containerEl, { onNodeClick, onDoorClick }) {
+  constructor(containerEl, { onNodeClick }) {
     this.container = containerEl;
     this.onNodeClick = onNodeClick;
-    this.onDoorClick = onDoorClick;
 
-    // Pan & Zoom state in SVG viewBox coordinates
     this.vb = { x: 0, y: 0, w: MAP_WIDTH, h: MAP_HEIGHT };
-    this.minW = 360;
-    this.maxW = MAP_WIDTH * 1.15;
+    this.minW = 340;
+    this.maxW = MAP_WIDTH * 1.08;
 
     this.svg = el('svg', {
       viewBox: `0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`,
@@ -83,13 +179,26 @@ export class MapRenderer {
     this._updateViewBox();
   }
 
+  focusOnNode(nodeId, targetWidth = 540) {
+    const nd = NODE_BY_ID[nodeId];
+    if (!nd) return this.resetZoom();
+    const newW = Math.max(this.minW, Math.min(this.maxW, targetWidth));
+    const newH = (newW * MAP_HEIGHT) / MAP_WIDTH;
+    this.vb.w = newW;
+    this.vb.h = newH;
+    this.vb.x = nd.x - newW / 2;
+    this.vb.y = nd.y - newH / 2;
+    this._clampViewBox();
+    this._updateViewBox();
+  }
+
   resetZoom() {
     this.vb = { x: 0, y: 0, w: MAP_WIDTH, h: MAP_HEIGHT };
     this._updateViewBox();
   }
 
   _clampViewBox() {
-    const pad = 80;
+    const pad = 40;
     this.vb.x = Math.max(-pad, Math.min(MAP_WIDTH - this.vb.w + pad, this.vb.x));
     this.vb.y = Math.max(-pad, Math.min(MAP_HEIGHT - this.vb.h + pad, this.vb.y));
   }
@@ -149,7 +258,6 @@ export class MapRenderer {
       pointers.delete(e.pointerId);
       if (pointers.size < 2) lastPinchDist = null;
       if (pointers.size === 0) {
-        // Store whether this interaction was a drag so click handlers can ignore drags
         this._lastWasDrag = movedDist > 10;
         isDragging = false;
         lastPan = null;
@@ -175,97 +283,187 @@ export class MapRenderer {
     const visibleZoneSet = new Set(state.visibleZones || []);
     const {
       plannedPath = [],
-      reachablePatrol = {},
-      reachableSprint = {},
-      toggleableDoorIds = new Set(),
-      queuedToggleDoorId = null,
-      fakeCoinTargets = new Set(),
-      selectedFakeCoinNodeId = null,
+      reachablePrimary = {},
+      reachableSecondary = {},
+      fakeNoiseTargets = new Set(),
+      selectedFakeNoiseNodeId = null,
       activeGuardId = null
     } = interaction || {};
 
     const selfStudent = state.students?.find((s) => s.id === state.selfId) || null;
+    const studentHasKey = selfStudent ? Boolean(selfStudent.hasKey) : true;
 
-    // 1. Background Grid & Building Shell
+    // 0. SVG <defs> (patterns, clipPaths, flashlight radial gradient)
+    const defs = el('defs');
+
+    // Subtle stone floor tile pattern for corridors
+    const pat = el('pattern', { id: 'hallTilePattern', width: 28, height: 28, patternUnits: 'userSpaceOnUse' });
+    pat.appendChild(el('rect', { width: 28, height: 28, fill: '#121d33' }));
+    pat.appendChild(el('path', { d: 'M 28 0 L 0 0 0 28', fill: 'none', stroke: 'rgba(148,163,184,0.12)', 'stroke-width': 1 }));
+    defs.appendChild(pat);
+
+    // Flashlight cone gradient
+    const beamGrad = el('linearGradient', { id: 'flashlightGrad', x1: '0%', y1: '50%', x2: '100%', y2: '50%' });
+    beamGrad.appendChild(el('stop', { offset: '0%', 'stop-color': '#fbbf24', 'stop-opacity': '0.55' }));
+    beamGrad.appendChild(el('stop', { offset: '100%', 'stop-color': '#fbbf24', 'stop-opacity': '0' }));
+    defs.appendChild(beamGrad);
+
+    // Clip paths for every zone with an image
+    for (const z of Object.values(ZONES)) {
+      if (!z.image) continue;
+      const cp = el('clipPath', { id: `clip_${z.id}` });
+      cp.appendChild(el('rect', { x: z.rect.x, y: z.rect.y, width: z.rect.w, height: z.rect.h, rx: 12 }));
+      defs.appendChild(cp);
+    }
+
+    // Clip paths for Guard portrait tokens
+    for (const g of state.guards || []) {
+      const cp = el('clipPath', { id: `clip_guard_${g.id}`, clipPathUnits: 'objectBoundingBox' });
+      cp.appendChild(el('circle', { cx: 0.5, cy: 0.5, r: 0.5 }));
+      defs.appendChild(cp);
+    }
+
+    this.svg.appendChild(defs);
+
+    // 1. Building Outer Frame
     const bgLayer = el('g');
     bgLayer.appendChild(
       el('rect', {
-        x: 20,
-        y: 18,
-        width: MAP_WIDTH - 40,
-        height: MAP_HEIGHT - 36,
+        x: 8,
+        y: 8,
+        width: MAP_WIDTH - 16,
+        height: MAP_HEIGHT - 16,
         rx: 20,
-        fill: '#0a1222',
-        stroke: 'rgba(148,163,184,0.22)',
-        'stroke-width': 2
+        fill: '#070d1a',
+        stroke: 'rgba(148,163,184,0.3)',
+        'stroke-width': 3
       })
     );
     this.svg.appendChild(bgLayer);
 
-    // 2. Zones (Rooms & Corridors) — render yard first, cover zones on top
+    // 2. Zones with Actual Top-Down Scene Backgrounds
     const zoneLayer = el('g');
     const orderedZones = Object.values(ZONES).sort((a, b) => (a.kind === 'cover' ? 1 : b.kind === 'cover' ? -1 : 0));
+
     for (const z of orderedZones) {
       const isLit = visibleZoneSet.has(z.id);
-      const rect = el('rect', {
-        x: z.rect.x,
-        y: z.rect.y,
-        width: z.rect.w,
-        height: z.rect.h,
-        rx: 10,
-        fill: ZONE_FILLS[z.kind] || 'rgba(15,23,42,0.8)',
-        stroke: ZONE_STROKES[z.kind] || 'rgba(148,163,184,0.3)',
-        'stroke-width': 1.5,
-        class: `zone-rect ${isLit ? 'zone-visible' : ''}`
-      });
-      zoneLayer.appendChild(rect);
 
-      // Room title label
-      const labelY = z.kind === 'cover' ? z.rect.y + 15 : z.rect.y + 16;
+      // Base container fill
+      zoneLayer.appendChild(
+        el('rect', {
+          x: z.rect.x,
+          y: z.rect.y,
+          width: z.rect.w,
+          height: z.rect.h,
+          rx: 12,
+          fill: ZONE_FILLS[z.kind] || '#111c33'
+        })
+      );
+
+      // Actual Room Scene Art (clipped inside zone)
+      if (z.image) {
+        zoneLayer.appendChild(
+          el('image', {
+            href: z.image,
+            x: z.rect.x,
+            y: z.rect.y,
+            width: z.rect.w,
+            height: z.rect.h,
+            preserveAspectRatio: 'xMidYMid slice',
+            'clip-path': `url(#clip_${z.id})`,
+            opacity: isLit ? 0.92 : 0.72
+          })
+        );
+        // Subtle dark readability veil (turns warm amber if Guard is inside!)
+        zoneLayer.appendChild(
+          el('rect', {
+            x: z.rect.x,
+            y: z.rect.y,
+            width: z.rect.w,
+            height: z.rect.h,
+            rx: 12,
+            fill: isLit ? 'rgba(245, 158, 11, 0.24)' : 'rgba(7, 12, 24, 0.34)'
+          })
+        );
+      } else if (isLit) {
+        zoneLayer.appendChild(
+          el('rect', {
+            x: z.rect.x,
+            y: z.rect.y,
+            width: z.rect.w,
+            height: z.rect.h,
+            rx: 12,
+            fill: 'rgba(245, 158, 11, 0.24)'
+          })
+        );
+      }
+
+      // Crisp Zone Wall Border
+      zoneLayer.appendChild(
+        el('rect', {
+          x: z.rect.x,
+          y: z.rect.y,
+          width: z.rect.w,
+          height: z.rect.h,
+          rx: 12,
+          fill: 'none',
+          stroke: isLit ? '#fbbf24' : ZONE_STROKES[z.kind] || 'rgba(148,163,184,0.35)',
+          'stroke-width': isLit ? 3.2 : 2
+        })
+      );
+
+      // High-Contrast Room Title Pill
+      const labelText = isLit ? `🔦 ${z.name}` : z.name;
+      const pillW = Math.min(z.rect.w - 10, labelText.length * 11.5 + 16);
+      zoneLayer.appendChild(
+        el('rect', {
+          x: z.rect.x + 6,
+          y: z.rect.y + 5,
+          width: pillW,
+          height: 20,
+          rx: 6,
+          fill: isLit ? 'rgba(120, 53, 15, 0.88)' : 'rgba(7, 12, 24, 0.78)',
+          stroke: isLit ? 'rgba(251,191,36,0.75)' : 'rgba(148,163,184,0.28)',
+          'stroke-width': 1
+        })
+      );
       zoneLayer.appendChild(
         el(
           'text',
           {
-            x: z.rect.x + 8,
-            y: labelY,
-            fill: isLit ? '#fde68a' : 'rgba(148,163,184,0.72)',
-            'font-size': z.kind === 'hall' ? 11 : 12,
-            'font-weight': 700
+            x: z.rect.x + 12,
+            y: z.rect.y + 19,
+            fill: isLit ? '#fef08a' : '#f1f5f9',
+            'font-size': 12,
+            'font-weight': 800
           },
-          z.name
+          labelText
         )
       );
     }
     this.svg.appendChild(zoneLayer);
 
-    // 3. Edges (Corridor Paths, Doors, Curtains)
+    // 3. Edges (Bold Paths, Doors, Locked Doors, Curtains)
     const edgeLayer = el('g');
-    const traversedDoorIds = new Set();
-    for (let i = 0; i < plannedPath.length - 1; i++) {
-      const a = plannedPath[i];
-      const b = plannedPath[i + 1];
-      const hit = EDGES.find((ed) => (ed.from === a && ed.to === b) || (ed.from === b && ed.to === a));
-      if (hit && hit.type === 'door') traversedDoorIds.add(hit.id);
-    }
-
     for (const edge of EDGES) {
       const a = NODE_BY_ID[edge.from];
       const b = NODE_BY_ID[edge.to];
       if (!a || !b) continue;
 
+      const isLocked = edge.type === 'locked_door';
       const isDoor = edge.type === 'door';
       const isCurtain = edge.type === 'curtain';
-      const baseOpen = isDoor ? (Boolean(state.doors?.[edge.id]) || traversedDoorIds.has(edge.id)) : true;
-      const isQueuedToggle = queuedToggleDoorId === edge.id;
-      const effectiveOpen = isQueuedToggle ? !baseOpen : baseOpen;
+      const lockedForMe = isLocked && selfStudent && !studentHasKey;
 
-      const strokeColor = isDoor
-        ? effectiveOpen
-          ? 'rgba(52, 211, 153, 0.65)'
-          : 'rgba(251, 146, 60, 0.72)'
-        : isCurtain
-          ? 'rgba(167, 139, 250, 0.6)'
-          : 'rgba(100, 116, 139, 0.45)';
+      const strokeColor = isLocked
+        ? lockedForMe
+          ? '#f43f5e'
+          : '#34d399'
+        : isDoor
+          ? '#fb923c'
+          : isCurtain
+            ? '#c084fc'
+            : 'rgba(203, 213, 225, 0.55)';
 
       edgeLayer.appendChild(
         el('line', {
@@ -274,95 +472,68 @@ export class MapRenderer {
           x2: b.x,
           y2: b.y,
           stroke: strokeColor,
-          'stroke-width': isDoor ? 3.5 : isCurtain ? 3 : 2.5,
-          'stroke-dasharray': isCurtain ? '6 4' : isDoor && !effectiveOpen ? 'none' : 'none'
+          'stroke-width': isLocked || isDoor ? 5 : isCurtain ? 4.5 : 4,
+          'stroke-dasharray': isCurtain ? '7 5' : lockedForMe ? '5 4' : 'none',
+          'stroke-linecap': 'round'
         })
       );
 
-      // Door / Curtain midpoint symbol
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
 
       if (isCurtain) {
         edgeLayer.appendChild(
-          el('circle', {
-            cx: mx,
-            cy: my,
-            r: 8,
-            fill: '#1e1b4b',
-            stroke: '#a78bfa',
-            'stroke-width': 1.5
+          el('rect', {
+            x: mx - 12,
+            y: my - 10,
+            width: 24,
+            height: 20,
+            rx: 6,
+            fill: '#3b0764',
+            stroke: '#d8b4fe',
+            'stroke-width': 1.8
           })
         );
         edgeLayer.appendChild(
-          el(
-            'text',
-            {
-              x: mx,
-              y: my + 3.5,
-              'text-anchor': 'middle',
-              fill: '#ddd6fe',
-              'font-size': 10,
-              'font-weight': 800
-            },
-            '簾'
-          )
+          el('text', { x: mx, y: my + 4, 'text-anchor': 'middle', fill: '#f3e8ff', 'font-size': 11, 'font-weight': 900 }, '簾')
         );
-      } else if (isDoor) {
-        const canToggle = toggleableDoorIds.has(edge.id);
-        const doorG = el('g', { style: canToggle ? 'cursor:pointer' : '' });
-        if (canToggle) {
-          doorG.appendChild(
-            el('circle', {
-              cx: mx,
-              cy: my,
-              r: 15,
-              fill: isQueuedToggle ? 'rgba(56,189,248,0.28)' : 'rgba(251,191,36,0.18)',
-              stroke: isQueuedToggle ? '#38bdf8' : '#fbbf24',
-              'stroke-width': 1.8,
-              'stroke-dasharray': '3 2'
-            })
-          );
-        }
-        doorG.appendChild(
+      } else if (isLocked) {
+        edgeLayer.appendChild(
           el('rect', {
-            x: mx - 10,
-            y: my - 9,
-            width: 20,
-            height: 18,
-            rx: 5,
-            fill: effectiveOpen ? '#064e3b' : '#7c2d12',
-            stroke: effectiveOpen ? '#34d399' : '#fb923c',
-            'stroke-width': 1.6
+            x: mx - 13,
+            y: my - 11,
+            width: 26,
+            height: 22,
+            rx: 6,
+            fill: lockedForMe ? '#881337' : '#064e3b',
+            stroke: lockedForMe ? '#fb7185' : '#34d399',
+            'stroke-width': 2
           })
         );
-        doorG.appendChild(
-          el(
-            'text',
-            {
-              x: mx,
-              y: my + 3.5,
-              'text-anchor': 'middle',
-              fill: effectiveOpen ? '#a7f3d0' : '#fed7aa',
-              'font-size': 10,
-              'font-weight': 800
-            },
-            effectiveOpen ? '開' : '關'
-          )
+        edgeLayer.appendChild(
+          el('text', { x: mx, y: my + 4.5, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': 12 }, lockedForMe ? '🔒' : '🔓')
         );
-        if (canToggle) {
-          doorG.addEventListener('click', (e) => {
-            if (this._lastWasDrag) return;
-            e.stopPropagation();
-            this.onDoorClick?.(edge.id);
-          });
-        }
-        edgeLayer.appendChild(doorG);
+      } else if (isDoor) {
+        edgeLayer.appendChild(
+          el('rect', {
+            x: mx - 12,
+            y: my - 10,
+            width: 24,
+            height: 20,
+            rx: 6,
+            fill: '#7c2d12',
+            stroke: '#fdba74',
+            'stroke-width': 1.8
+          })
+        );
+        edgeLayer.appendChild(
+          el('text', { x: mx, y: my + 4, 'text-anchor': 'middle', fill: '#ffedd5', 'font-size': 11, 'font-weight': 900 }, '門')
+        );
       }
     }
     this.svg.appendChild(edgeLayer);
 
-    // 4. Planned Path Preview Line (Student)
+    // 4. Planned Student Path Preview
     if (plannedPath.length >= 2) {
       const pathLayer = el('g');
       const pts = plannedPath
@@ -375,267 +546,186 @@ export class MapRenderer {
           points: pts,
           fill: 'none',
           stroke: '#38bdf8',
-          'stroke-width': 5,
+          'stroke-width': 7,
           'stroke-linecap': 'round',
           'stroke-linejoin': 'round',
-          'stroke-dasharray': '8 5'
+          'stroke-dasharray': '10 6'
         })
       );
       this.svg.appendChild(pathLayer);
     }
 
-    // 5. Vanished Direction Tokens
-    const tokenLayer = el('g');
-    for (const v of state.vanishedTokens || []) {
-      const from = NODE_BY_ID[v.nodeId];
-      const to = NODE_BY_ID[v.nextNodeId];
-      if (!from) continue;
-      if (to) {
-        const dx = to.x - from.x;
-        const dy = to.y - from.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const tx = from.x + (dx / len) * 34;
-        const ty = from.y + (dy / len) * 34;
-        tokenLayer.appendChild(
-          el('line', {
-            x1: from.x,
-            y1: from.y,
-            x2: tx,
-            y2: ty,
-            stroke: '#fbbf24',
-            'stroke-width': 4,
-            'stroke-linecap': 'round'
-          })
-        );
-      }
-      tokenLayer.appendChild(
-        el('circle', {
-          cx: from.x,
-          cy: from.y,
-          r: 18,
-          fill: 'rgba(251,191,36,0.2)',
-          stroke: '#fbbf24',
-          'stroke-width': 2,
-          'stroke-dasharray': '4 3'
-        })
-      );
-      tokenLayer.appendChild(
-        el(
-          'text',
-          {
-            x: from.x,
-            y: from.y - 22,
-            'text-anchor': 'middle',
-            fill: '#fde68a',
-            'font-size': 11,
-            'font-weight': 800
-          },
-          `💨 ${v.studentName}消失`
-        )
-      );
-    }
-
-    // 6. Noise Ripple Tokens
-    for (const n of state.noiseTokens || []) {
-      const nd = NODE_BY_ID[n.nodeId];
-      if (!nd) continue;
-      tokenLayer.appendChild(
-        el('circle', {
-          cx: nd.x,
-          cy: nd.y,
-          r: 20,
-          fill: 'none',
-          stroke: '#f43f5e',
-          'stroke-width': 3,
-          class: 'noise-ripple'
-        })
-      );
-      tokenLayer.appendChild(
-        el('circle', {
-          cx: nd.x,
-          cy: nd.y,
-          r: 16,
-          fill: 'rgba(244, 63, 94, 0.28)',
-          stroke: '#fb7185',
-          'stroke-width': 2
-        })
-      );
-      tokenLayer.appendChild(
-        el(
-          'text',
-          {
-            x: nd.x,
-            y: nd.y + 29,
-            'text-anchor': 'middle',
-            fill: '#fda4af',
-            'font-size': 11,
-            'font-weight': 800
-          },
-          `🔊 ${n.intensity}`
-        )
-      );
-    }
-    this.svg.appendChild(tokenLayer);
-
-    // 7. Interactive Nodes
+    // 5. Enlarged Interactive Nodes (r = 18–22, ultra clear on mobile!)
     const nodeLayer = el('g');
     const plannedSet = new Set(plannedPath);
     const plannedEnd = plannedPath[plannedPath.length - 1];
 
     for (const node of NODES) {
-      const isPatrolReach = reachablePatrol[node.id] !== undefined && reachablePatrol[node.id] > 0;
-      const isSprintReach = !isPatrolReach && reachableSprint[node.id] !== undefined && reachableSprint[node.id] > 0;
-      const isFakeCoinTarget = fakeCoinTargets.has(node.id);
-      const isSelectedFakeCoin = selectedFakeCoinNodeId === node.id;
+      const isPrimaryReach = reachablePrimary[node.id] !== undefined && reachablePrimary[node.id] > 0;
+      const isSecondaryReach = !isPrimaryReach && reachableSecondary[node.id] !== undefined && reachableSecondary[node.id] > 0;
+      const isFakeTarget = fakeNoiseTargets.has(node.id);
+      const isSelectedFake = selectedFakeNoiseNodeId === node.id;
 
+      const keyObj = KEY_BY_NODE[node.id] || null;
       const isMyKey = selfStudent && selfStudent.keyNodeId === node.id;
       const isMyWish = selfStudent && selfStudent.wishNodeId === node.id;
       const isMyDorm = selfStudent && selfStudent.dormNodeId === node.id;
 
+      const isCurrentObjective =
+        selfStudent &&
+        ((!selfStudent.hasKey && isMyKey) ||
+          (selfStudent.hasKey && !selfStudent.hasWish && isMyWish) ||
+          (selfStudent.hasKey && selfStudent.hasWish && isMyDorm));
+
       const g = el('g', { class: 'node-group' });
 
-      // Highlight halo for reachable / mission / fake coin
-      if (isFakeCoinTarget) {
+      // Animated target halo for student's CURRENT objective!
+      if (isCurrentObjective) {
         g.appendChild(
           el('circle', {
             cx: node.x,
             cy: node.y,
-            r: 22,
-            fill: isSelectedFakeCoin ? 'rgba(250,204,21,0.35)' : 'rgba(250,204,21,0.14)',
-            stroke: '#facc15',
-            'stroke-width': isSelectedFakeCoin ? 3 : 1.6,
-            'stroke-dasharray': isSelectedFakeCoin ? 'none' : '4 3'
-          })
-        );
-      } else if (isPatrolReach) {
-        g.appendChild(
-          el('circle', {
-            cx: node.x,
-            cy: node.y,
-            r: 20,
-            fill: 'rgba(56, 189, 248, 0.16)',
-            stroke: '#38bdf8',
-            'stroke-width': 2,
+            r: 30,
+            fill: 'rgba(52, 211, 153, 0.22)',
+            stroke: '#34d399',
+            'stroke-width': 3.5,
+            'stroke-dasharray': '7 4',
             class: 'node-reachable'
-          })
-        );
-      } else if (isSprintReach) {
-        g.appendChild(
-          el('circle', {
-            cx: node.x,
-            cy: node.y,
-            r: 20,
-            fill: 'rgba(244, 63, 94, 0.13)',
-            stroke: '#fb7185',
-            'stroke-width': 1.8,
-            'stroke-dasharray': '4 3'
           })
         );
       }
 
-      // Base node circle
-      let baseFill = '#1e293b';
-      let baseStroke = '#64748b';
-      if (node.role === 'key') {
-        baseFill = '#422006';
-        baseStroke = '#eab308';
-      } else if (node.role === 'wish') {
-        baseFill = '#312e81';
-        baseStroke = '#818cf8';
+      // Reachable / Fake Noise halo
+      if (isFakeTarget) {
+        g.appendChild(
+          el('circle', {
+            cx: node.x,
+            cy: node.y,
+            r: 28,
+            fill: isSelectedFake ? 'rgba(250,204,21,0.42)' : 'rgba(250,204,21,0.18)',
+            stroke: '#facc15',
+            'stroke-width': isSelectedFake ? 3.5 : 2.2
+          })
+        );
+      } else if (isPrimaryReach) {
+        g.appendChild(
+          el('circle', {
+            cx: node.x,
+            cy: node.y,
+            r: 26,
+            fill: 'rgba(56, 189, 248, 0.24)',
+            stroke: '#38bdf8',
+            'stroke-width': 2.8,
+            class: 'node-reachable'
+          })
+        );
+      } else if (isSecondaryReach) {
+        g.appendChild(
+          el('circle', {
+            cx: node.x,
+            cy: node.y,
+            r: 26,
+            fill: 'rgba(244, 63, 94, 0.2)',
+            stroke: '#fb7185',
+            'stroke-width': 2.5,
+            'stroke-dasharray': '5 4'
+          })
+        );
+      }
+
+      // Node Circle
+      const nodeR = node.role === 'wish' || node.role === 'dorm' || keyObj ? 20 : 17;
+      let fill = 'rgba(15, 23, 42, 0.92)';
+      let stroke = '#94a3b8';
+      if (node.role === 'wish') {
+        fill = 'rgba(49, 46, 129, 0.92)';
+        stroke = '#a5b4fc';
       } else if (node.role === 'office') {
-        baseFill = '#451a03';
-        baseStroke = '#f59e0b';
+        fill = 'rgba(69, 26, 3, 0.92)';
+        stroke = '#f59e0b';
       } else if (plannedEnd === node.id) {
-        baseFill = '#0284c7';
-        baseStroke = '#7dd3fc';
+        fill = '#0284c7';
+        stroke = '#bae6fd';
       } else if (plannedSet.has(node.id)) {
-        baseFill = '#0369a1';
-        baseStroke = '#38bdf8';
+        fill = '#0369a1';
+        stroke = '#38bdf8';
       }
 
       g.appendChild(
         el('circle', {
           cx: node.x,
           cy: node.y,
-          r: 13,
-          fill: baseFill,
-          stroke: baseStroke,
-          'stroke-width': plannedEnd === node.id ? 3 : 2
+          r: nodeR,
+          fill,
+          stroke: isCurrentObjective ? '#34d399' : stroke,
+          'stroke-width': plannedEnd === node.id || isCurrentObjective ? 3.5 : 2.2
         })
       );
 
-      // Node Icon / Step Number
+      // Node Center Symbol
       const stepIdx = plannedPath.lastIndexOf(node.id);
-      let centerText = '';
       if (stepIdx > 0) {
-        centerText = String(stepIdx);
-      } else if (isMyKey) {
-        centerText = selfStudent.hasKey ? '✓' : '🔑';
-      } else if (isMyWish) {
-        const w = WISHES.find((x) => x.id === selfStudent.wishId);
-        centerText = selfStudent.hasWish ? '✓' : w?.icon || '★';
-      } else if (isMyDorm) {
-        centerText = '🏠';
-      } else if (node.role === 'key') {
-        centerText = '🔑';
+        g.appendChild(
+          el('text', { x: node.x, y: node.y + 6, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': 17, 'font-weight': 900 }, String(stepIdx))
+        );
+      } else if (keyObj) {
+        const showCollected = isMyKey && selfStudent.hasKey;
+        const dimOtherKey = selfStudent && !isMyKey;
+        const kIcon = buildColoredKeyIcon(node.x, node.y, keyObj.color, keyObj.bg, showCollected);
+        if (dimOtherKey) kIcon.setAttribute('opacity', '0.52');
+        g.appendChild(kIcon);
       } else if (node.role === 'wish') {
         const w = WISHES.find((x) => x.id === node.wishId);
-        centerText = w?.icon || '★';
-      } else if (node.role === 'cover') {
-        centerText = '🌿';
-      }
-
-      if (centerText) {
+        const iconTxt = isMyWish && selfStudent.hasWish ? '✅' : w?.icon || '★';
         g.appendChild(
-          el(
-            'text',
-            {
-              x: node.x,
-              y: node.y + 4.5,
-              'text-anchor': 'middle',
-              fill: '#f8fafc',
-              'font-size': stepIdx > 0 ? 12 : 12,
-              'font-weight': 800
-            },
-            centerText
-          )
+          el('text', { x: node.x, y: node.y + 6, 'text-anchor': 'middle', 'font-size': 18 }, iconTxt)
+        );
+      } else if (isMyDorm) {
+        g.appendChild(el('text', { x: node.x, y: node.y + 6, 'text-anchor': 'middle', 'font-size': 17 }, '🏠'));
+      } else if (node.role === 'cover') {
+        g.appendChild(el('text', { x: node.x, y: node.y + 6, 'text-anchor': 'middle', 'font-size': 16 }, '🌿'));
+      } else {
+        g.appendChild(
+          el('text', { x: node.x, y: node.y + 5, 'text-anchor': 'middle', fill: '#e2e8f0', 'font-size': 13, 'font-weight': 800 }, String(node.num))
         );
       }
 
-      // Personal Mission Ring (Golden/Pink/Emerald indicator for self student)
-      if (selfStudent) {
-        const isCurrentTarget =
-          (!selfStudent.hasKey && isMyKey) ||
-          (selfStudent.hasKey && !selfStudent.hasWish && isMyWish) ||
-          (selfStudent.hasKey && selfStudent.hasWish && isMyDorm);
-        if (isCurrentTarget) {
-          g.appendChild(
-            el('circle', {
-              cx: node.x,
-              cy: node.y,
-              r: 18,
-              fill: 'none',
-              stroke: '#34d399',
-              'stroke-width': 2.5,
-              'stroke-dasharray': '5 3'
-            })
-          );
-        }
-      }
+      // High-contrast label pill under key/objective/dorm nodes
+      const badgeLabel = isCurrentObjective
+        ? !selfStudent.hasKey
+          ? `★ ${keyObj?.name || '目標鑰匙'}`
+          : !selfStudent.hasWish
+            ? '★ 你的違禁品'
+            : '★ 回寢室獲勝'
+        : keyObj
+          ? keyObj.name
+          : node.label;
 
-      // Small Node Caption
+      const labelBgW = Math.max(44, badgeLabel.length * 10.5 + 10);
+      g.appendChild(
+        el('rect', {
+          x: node.x - labelBgW / 2,
+          y: node.y + nodeR + 3,
+          width: labelBgW,
+          height: 17,
+          rx: 5,
+          fill: isCurrentObjective ? '#065f46' : 'rgba(7, 12, 24, 0.85)',
+          stroke: isCurrentObjective ? '#34d399' : keyObj ? keyObj.color : 'rgba(148,163,184,0.25)',
+          'stroke-width': isCurrentObjective || keyObj ? 1.4 : 0.8
+        })
+      );
       g.appendChild(
         el(
           'text',
           {
             x: node.x,
-            y: node.y + 24,
+            y: node.y + nodeR + 15,
             'text-anchor': 'middle',
-            fill: 'rgba(203, 213, 225, 0.82)',
-            'font-size': 10,
-            'font-weight': 600
+            fill: isCurrentObjective ? '#ecfdf5' : '#f1f5f9',
+            'font-size': 10.5,
+            'font-weight': 800
           },
-          node.label
+          badgeLabel
         )
       );
 
@@ -649,10 +739,80 @@ export class MapRenderer {
     }
     this.svg.appendChild(nodeLayer);
 
-    // 8. Pieces (Students & Guards)
+    // 6. Vanished & Noise Tokens (Large & Unmistakable)
+    const tokenLayer = el('g');
+    for (const v of state.vanishedTokens || []) {
+      const from = NODE_BY_ID[v.nodeId];
+      const to = NODE_BY_ID[v.nextNodeId];
+      if (!from) continue;
+      if (to) {
+        const dx = to.x - from.x;
+        const dy = to.y - from.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const tx = from.x + (dx / len) * 44;
+        const ty = from.y + (dy / len) * 44;
+        tokenLayer.appendChild(
+          el('line', {
+            x1: from.x,
+            y1: from.y,
+            x2: tx,
+            y2: ty,
+            stroke: '#facc15',
+            'stroke-width': 6,
+            'stroke-linecap': 'round'
+          })
+        );
+      }
+      tokenLayer.appendChild(
+        el('circle', {
+          cx: from.x,
+          cy: from.y,
+          r: 23,
+          fill: 'rgba(250, 204, 21, 0.25)',
+          stroke: '#facc15',
+          'stroke-width': 3,
+          'stroke-dasharray': '5 3'
+        })
+      );
+      tokenLayer.appendChild(
+        el('text', { x: from.x, y: from.y - 28, 'text-anchor': 'middle', fill: '#fef08a', 'font-size': 13, 'font-weight': 900 }, `💨 ${v.studentName}消失`)
+      );
+    }
+
+    for (const n of state.noiseTokens || []) {
+      const nd = NODE_BY_ID[n.nodeId];
+      if (!nd) continue;
+      tokenLayer.appendChild(
+        el('circle', {
+          cx: nd.x,
+          cy: nd.y,
+          r: 26,
+          fill: 'none',
+          stroke: '#f43f5e',
+          'stroke-width': 3.5,
+          class: 'noise-ripple'
+        })
+      );
+      tokenLayer.appendChild(
+        el('circle', {
+          cx: nd.x,
+          cy: nd.y,
+          r: 21,
+          fill: 'rgba(244, 63, 94, 0.38)',
+          stroke: '#fda4af',
+          'stroke-width': 2.5
+        })
+      );
+      tokenLayer.appendChild(
+        el('text', { x: nd.x, y: nd.y + 6, 'text-anchor': 'middle', 'font-size': 18 }, '🔊')
+      );
+    }
+    this.svg.appendChild(tokenLayer);
+
+    // 7. Enlarged Character Portraits (Students + Guards with Facing Flashlight Beam!)
     const pieceLayer = el('g');
 
-    // Students (only those whose nodeId is visible to viewer!)
+    // Students
     const studentsByNode = new Map();
     for (const s of state.students || []) {
       if (!s.nodeId) continue;
@@ -664,65 +824,48 @@ export class MapRenderer {
       const nd = NODE_BY_ID[nid];
       if (!nd) continue;
       list.forEach((s, idx) => {
-        const offsetX = list.length > 1 ? (idx - (list.length - 1) / 2) * 16 : 0;
+        const offsetX = list.length > 1 ? (idx - (list.length - 1) / 2) * 26 : 0;
         const cx = nd.x + offsetX;
-        const cy = nd.y - 4;
+        const cy = nd.y - 6;
         const isSelf = s.id === state.selfId;
+        const r = isSelf ? 22 : 19;
 
-        if (s.visible) {
+        if (s.visible || s.caught) {
           pieceLayer.appendChild(
             el('circle', {
               cx,
               cy,
-              r: 17,
-              fill: 'rgba(244, 63, 94, 0.28)',
+              r: r + 6,
+              fill: 'rgba(244, 63, 94, 0.25)',
               stroke: '#f43f5e',
-              'stroke-width': 2.2
+              'stroke-width': 2.8
             })
           );
         }
+
+        pieceLayer.appendChild(buildStudentAvatarGroup(cx, cy, r, s.color || '#38bdf8', s.avatarIndex || 0, s.caught));
+
+        const tagText = `${s.name}${s.caught ? '🚨回房' : s.visible ? '❗' : isSelf ? '(你)' : ''}`;
+        const tagW = Math.max(46, tagText.length * 10 + 12);
         pieceLayer.appendChild(
-          el('circle', {
-            cx,
-            cy,
-            r: isSelf ? 12 : 10,
-            fill: s.color || '#38bdf8',
-            stroke: isSelf ? '#ffffff' : '#0f172a',
-            'stroke-width': isSelf ? 2.5 : 1.8
+          el('rect', {
+            x: cx - tagW / 2,
+            y: cy - r - 21,
+            width: tagW,
+            height: 18,
+            rx: 6,
+            fill: s.caught || s.visible ? '#9f1239' : 'rgba(7,12,24,0.9)',
+            stroke: isSelf ? '#ffffff' : s.color,
+            'stroke-width': 1.4
           })
         );
         pieceLayer.appendChild(
-          el(
-            'text',
-            {
-              x: cx,
-              y: cy + 3.5,
-              'text-anchor': 'middle',
-              fill: '#070c18',
-              'font-size': 10,
-              'font-weight': 900
-            },
-            s.name.slice(0, 1)
-          )
-        );
-        pieceLayer.appendChild(
-          el(
-            'text',
-            {
-              x: cx,
-              y: cy - 15,
-              'text-anchor': 'middle',
-              fill: s.visible ? '#fda4af' : '#e2e8f0',
-              'font-size': 10.5,
-              'font-weight': 800
-            },
-            `${s.name}${s.visible ? '❗' : isSelf ? '(你)' : ''}`
-          )
+          el('text', { x: cx, y: cy - r - 8, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': 11, 'font-weight': 900 }, tagText)
         );
       });
     }
 
-    // Guards
+    // Guards (Portrait Image + Rotating Directional Flashlight Cone & Arrow!)
     const guardsByNode = new Map();
     for (const g of state.guards || []) {
       if (!guardsByNode.has(g.nodeId)) guardsByNode.set(g.nodeId, []);
@@ -733,63 +876,98 @@ export class MapRenderer {
       const nd = NODE_BY_ID[nid];
       if (!nd) continue;
       list.forEach((g, idx) => {
-        const offsetX = list.length > 1 ? (idx === 0 ? -12 : 12) : 0;
+        const offsetX = list.length > 1 ? (idx === 0 ? -20 : 20) : 0;
         const cx = nd.x + offsetX;
-        const cy = nd.y - 2;
+        const cy = nd.y - 4;
         const isActive = g.id === activeGuardId && state.phase === 'guard_turn';
+        const r = 25;
+        const angle = typeof g.facingAngle === 'number' ? g.facingAngle : 90;
 
+        const guardGroup = el('g');
+
+        // Rotating Directional Flashlight Cone + Crisp Facing Arrowhead
+        const dirGroup = el('g', { transform: `translate(${cx}, ${cy}) rotate(${angle})` });
+        dirGroup.appendChild(
+          el('path', {
+            d: 'M 0 0 L 72 -30 A 76 76 0 0 1 72 30 Z',
+            fill: 'url(#flashlightGrad)',
+            'pointer-events': 'none'
+          })
+        );
+        dirGroup.appendChild(
+          el('polygon', {
+            points: `${r + 14},0 ${r + 2},-9 ${r + 2},9`,
+            fill: g.color,
+            stroke: '#ffffff',
+            'stroke-width': 1.6
+          })
+        );
+        guardGroup.appendChild(dirGroup);
+
+        // Active Turn Highlight Ring
         if (isActive) {
-          pieceLayer.appendChild(
+          guardGroup.appendChild(
             el('circle', {
               cx,
               cy,
-              r: 19,
-              fill: 'rgba(245,158,11,0.22)',
-              stroke: '#fbbf24',
-              'stroke-width': 2.4
+              r: r + 7,
+              fill: 'rgba(251, 191, 36, 0.22)',
+              stroke: '#fde047',
+              'stroke-width': 3.2,
+              class: 'node-reachable'
             })
           );
         }
-        pieceLayer.appendChild(
-          el('rect', {
-            x: cx - 12,
-            y: cy - 12,
-            width: 24,
-            height: 24,
-            rx: 7,
-            fill: g.color,
-            stroke: '#ffffff',
-            'stroke-width': isActive ? 2.5 : 1.8
+
+        // Guard Circular Portrait
+        guardGroup.appendChild(
+          el('circle', {
+            cx,
+            cy,
+            r: r + 2,
+            fill: '#0f172a',
+            stroke: isActive ? '#fde047' : g.color,
+            'stroke-width': 3.5
           })
         );
-        pieceLayer.appendChild(
-          el(
-            'text',
-            {
-              x: cx,
-              y: cy + 4.5,
-              'text-anchor': 'middle',
-              fill: '#0b1120',
-              'font-size': 12,
-              'font-weight': 900
-            },
-            g.badge
-          )
+        if (g.avatar) {
+          guardGroup.appendChild(
+            el('image', {
+              href: g.avatar,
+              x: cx - r,
+              y: cy - r,
+              width: r * 2,
+              height: r * 2,
+              preserveAspectRatio: 'xMidYMid slice',
+              'clip-path': `url(#clip_guard_${g.id})`
+            })
+          );
+        } else {
+          guardGroup.appendChild(
+            el('text', { x: cx, y: cy + 6, 'text-anchor': 'middle', fill: '#fff', 'font-size': 16, 'font-weight': 900 }, g.badge)
+          );
+        }
+
+        // Guard Nameplate
+        const gText = `${g.name}${g.ranThisTurn ? '🏃' : '👂'}`;
+        const gW = Math.max(58, gText.length * 11 + 12);
+        guardGroup.appendChild(
+          el('rect', {
+            x: cx - gW / 2,
+            y: cy - r - 22,
+            width: gW,
+            height: 19,
+            rx: 6,
+            fill: 'rgba(69, 26, 3, 0.94)',
+            stroke: g.color,
+            'stroke-width': 1.6
+          })
         );
-        pieceLayer.appendChild(
-          el(
-            'text',
-            {
-              x: cx,
-              y: cy - 16,
-              'text-anchor': 'middle',
-              fill: '#fde68a',
-              'font-size': 10.5,
-              'font-weight': 800
-            },
-            `${g.name}${g.listening ? '👂' : '🏃'}`
-          )
+        guardGroup.appendChild(
+          el('text', { x: cx, y: cy - r - 9, 'text-anchor': 'middle', fill: '#fef08a', 'font-size': 11.5, 'font-weight': 900 }, gText)
         );
+
+        pieceLayer.appendChild(guardGroup);
       });
     }
 

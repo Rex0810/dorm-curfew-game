@@ -10,7 +10,6 @@
 </head>
 <body>
   <div id="app">
-    <!-- Toast Notification -->
     <div id="toast-container"></div>
 
     <!-- Landing Screen -->
@@ -19,6 +18,17 @@
         <div class="brand-badge">🌙 青楓高中・午夜宿舍樓</div>
         <h1 class="brand-title">午夜宵禁大作戰</h1>
         <p class="brand-sub">2–8 人手機多人非對稱捉迷藏｜教官＆舍監 vs 偷溜學生</p>
+
+        <div class="home-cast">
+          <div class="cast-chip">
+            <img src="/assets/char_chief.jpg" alt="總教官" />
+            <span>總教官</span>
+          </div>
+          <div class="cast-chip">
+            <img src="/assets/char_warden.jpg" alt="值班舍監" />
+            <span>值班舍監</span>
+          </div>
+        </div>
 
         <div class="form-group">
           <label for="input-name">你的暱稱</label>
@@ -35,7 +45,7 @@
         </div>
 
         <div class="home-footer-actions">
-          <button id="btn-open-rules-home" class="btn btn-ghost">📖 完整玩法與第二版視線規則</button>
+          <button id="btn-open-rules-home" class="btn btn-ghost">📖 完整玩法與第二版規則速查</button>
         </div>
       </div>
     </section>
@@ -88,7 +98,6 @@
 
     <!-- Main Game Screen -->
     <section id="screen-game" class="screen game-layout">
-      <!-- Top HUD -->
       <header class="game-hud">
         <div class="hud-left">
           <span class="hud-pill hud-round" id="hud-round">R1/15</span>
@@ -104,7 +113,7 @@
         </div>
       </header>
 
-      <!-- Mission / Status Banner -->
+      <!-- Clear Dedicated Mission Card / Status Banner -->
       <div id="status-banner" class="status-banner"></div>
 
       <!-- Interactive Map Viewport -->
@@ -113,24 +122,25 @@
 
         <!-- Floating Map Controls -->
         <div class="map-floating-controls">
+          <button id="btn-focus-me" class="map-ctrl-btn" title="聚焦自己">🎯</button>
           <button id="btn-zoom-in" class="map-ctrl-btn" title="放大">＋</button>
           <button id="btn-zoom-out" class="map-ctrl-btn" title="縮小">－</button>
-          <button id="btn-zoom-reset" class="map-ctrl-btn" title="重設視角">⌖</button>
+          <button id="btn-zoom-reset" class="map-ctrl-btn" title="全圖總覽">⌖</button>
         </div>
 
-        <!-- Legend Pill -->
+        <!-- Compact Legend -->
         <div class="map-legend">
-          <span class="legend-item"><i class="dot dot-vision"></i>視線</span>
-          <span class="legend-item"><i class="dot dot-door-closed"></i>關門</span>
-          <span class="legend-item"><i class="dot dot-curtain"></i>布簾</span>
-          <span class="legend-item"><i class="dot dot-noise"></i>噪音</span>
+          <span class="legend-item"><i class="dot dot-vision"></i>宿管視線</span>
+          <span class="legend-item"><i class="dot dot-door-locked"></i>上鎖門🔒</span>
+          <span class="legend-item"><i class="dot dot-curtain"></i>布簾(擋視線)</span>
+          <span class="legend-item"><i class="dot dot-noise"></i>噪音🔊</span>
         </div>
       </main>
 
       <!-- Bottom Tactile Control Panel -->
       <section class="action-dock" id="action-dock"></section>
 
-      <!-- Slide-up Drawer for Logs & Chat -->
+      <!-- Slide-up Drawer -->
       <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
       <aside id="side-drawer" class="side-drawer hidden">
         <div class="drawer-header">
@@ -158,6 +168,17 @@
         </div>
       </aside>
 
+      <!-- Student Full Mission Card Modal -->
+      <div id="mission-modal" class="modal hidden">
+        <div class="modal-card mission-detail-card">
+          <div class="modal-header">
+            <h2>🃏 你的秘密任務卡（僅自己可見）</h2>
+            <button id="btn-close-mission" class="icon-btn">✕</button>
+          </div>
+          <div id="mission-modal-body" class="mission-modal-body"></div>
+        </div>
+      </div>
+
       <!-- Game Over Modal -->
       <div id="gameover-modal" class="modal hidden">
         <div class="modal-card gameover-card">
@@ -173,39 +194,46 @@
       </div>
     </section>
 
-    <!-- Rules Modal -->
+    <!-- Rules Modal (Aligned with Official 999 Games 2nd Edition Rules) -->
     <div id="rules-modal" class="modal hidden">
       <div class="modal-card rules-card">
         <div class="modal-header">
-          <h2>📖 午夜宵禁大作戰・規則速覽</h2>
+          <h2>📖 第二版正式規則速查表</h2>
           <button id="btn-close-rules" class="icon-btn">✕</button>
         </div>
         <div class="rules-body">
           <h3>🎯 勝利目標（最多 15 回合）</h3>
           <ul>
-            <li><strong>🌙 偷溜學生（1–6 人）</strong>：依序完成三步驟並<strong>停在目標點結束該回合</strong>：① 拿取指定<strong>🔑 鑰匙</strong> → ② 抵達<strong>秘密目標室</strong>取得違禁品 → ③ 平安返回<strong>🏠 自己寢室</strong>即勝！</li>
-            <li><strong>🔦 宿管陣營（總教官＆值班舍監）</strong>：累積抓捕次數達到目標（等同總人數，最低 3 次），或撐過 <strong>15 回合</strong>天亮即獲勝！</li>
+            <li><strong>🌙 偷溜學生（1–6 人）</strong>：開局每人固定抽到一張<strong>專屬秘密任務卡</strong>（指定顏色的鑰匙＋專屬違禁品）。必須<strong>依序停在目標點結束移動</strong>：① 拿取<strong>自己顏色的鑰匙</strong>（之後可通行所有上鎖門 🔒）→ ② 前往指定房間取得<strong>違禁品</strong> → ③ 平安返回<strong>自己寢室</strong>即獲勝！同回合多人達成比被抓次數少者勝。</li>
+            <li><strong>🔦 宿管陣營（總教官＆值班舍監）</strong>：抓到學生總次數 ≥ <strong>本局玩家總人數</strong>（可重複抓同一人），或撐滿 <strong>15 回合</strong>無人逃脫即勝！</li>
           </ul>
 
-          <h3>👁️ 第二版簡化區域視線規則</h3>
+          <h3>👁️ 第二版簡化區域視線</h3>
           <ul>
-            <li>地圖發亮區域即為宿管目前視線：宿管可看見<strong>自己所在的整個區域</strong>，以及透過<strong>「已開啟的房門」</strong>直通的相鄰區域。</li>
-            <li><strong>🧱 牆壁</strong>、<strong>🔒 關閉的房門</strong> 與 <strong>🟣 隔簾／花圃樹叢／曬衣布簾</strong> 都會<strong>完全阻擋視線</strong>！（通過布簾不需開門，是躲避追緝的絕佳掩護。）</li>
-            <li>走過關閉的房門會自動推開；結束移動後可免費開關身旁一扇門（例如出房門後順手帶上！）。</li>
+            <li><strong>同區域即看見</strong>：只要與宿管在同一房間、中庭或同一段走廊（發亮區域），學生立刻現形！</li>
+            <li><strong>門（無鎖門與上鎖門）、牆壁、布簾／樹叢</strong>一律<strong>阻擋視線</strong>！</li>
+            <li><strong>脫離視線</strong>：走出宿管視線時，會在最後被看見點留下<strong>💨 消失方向標記</strong>。</li>
+            <li>學生在<strong>自己寢室內是安全的</strong>，不會被抓。</li>
           </ul>
 
-          <h3>👣 移動速度與噪音判定</h3>
+          <h3>👣 移動卡與雙階段噪音判定</h3>
           <ul>
-            <li>第 1 回合學生可連續潛行 <strong>2 次</strong>，趁宿管還沒出值班室搶先出發！</li>
-            <li>每回合學生可秘密走 0–5 步：<strong>0 步（-3）</strong>、<strong>1–2 步（-2）</strong>、<strong>3–4 步（-1）</strong>、<strong>5 步狂奔（0）</strong>。</li>
-            <li>若宿管上回合維持 <strong>≤ 4 步巡邏聆聽</strong>，系統會為隱藏學生擲 <code>1d6 + 噪音修正</code>，聲音過大時會在地圖上產生<strong>🔊 噪音波紋</strong>提示方向。</li>
-            <li>宿管也可走 <strong>5–6 步全力追捕</strong>，但會因腳步太大導致下回合無法聽聲！</li>
+            <li><strong>第 1 回合特殊規則</strong>：全體學生先連續移動 <strong>2 次</strong>，之後宿管才出發。</li>
+            <li><strong>學生移動卡</strong>：停留 <code>0 步 (-3)</code>｜潛行 <code>1–2 步 (-2)</code>｜步行 <code>3–4 步 (-1)</code>｜奔跑 <code>5 步 (+1)</code>。允許折返走法！</li>
+            <li><strong>階段 1c（學生發出噪音）</strong>：學生移動後擲 <code>1d6 + 移動卡修正值</code>，若距離宿管 ≤ 此數值，在宿管旁朝最短路徑方向放 <strong>🔊 噪音指示物</strong>。</li>
+            <li><strong>宿管移動卡</strong>：每位宿管每回合須走 <strong>步行 3–4 格</strong>（不可少於 3 格！）或 <strong>奔跑 5–6 格</strong>。角色箭頭與手電筒會標示面向方位。</li>
+            <li><strong>階段 2c→2d（宿管聆聽噪音）</strong>：兩位宿管走完後先清空場上舊標記，再由<strong>步行（3–4 格）的宿管</strong>各自擲 <code>1d6</code>，每位隱藏學生以 <code>宿管骰數 + 學生移動卡修正值</code> 判定是否再度暴露聲音（奔跑聽不到）。</li>
           </ul>
 
-          <h3>🚨 現形與抓捕</h3>
+          <h3>🚨 抓捕與「乖乖走回寢室」規則</h3>
           <ul>
-            <li>進入宿管視線會立刻<strong>現形</strong>在地圖上；若甩開視線，會在脫離處留下<strong>💨 消失方向標記</strong>。</li>
-            <li>宿管走上學生所在格即<strong>當場抓獲</strong>：宿管 +1 分，學生被押回自己寢室並沒收已取得的違禁品（鑰匙會保留）。</li>
+            <li>宿管走上學生所在格（非學生寢室）即抓捕成功：宿管 <strong>+1 分</strong>，學生<strong>保留鑰匙</strong>但<strong>失去已拿到的違禁品</strong>。</li>
+            <li>被抓學生不會瞬間傳送：只要還在宿管視線內，必須以<strong>步行（3–4 格）沿最短路徑往自己寢室走</strong>（期間不擲噪音、不會再被抓）；一旦走到<strong>無宿管在場的區域</strong>即解除被抓狀態，下回合可再度自由偷溜！</li>
+          </ul>
+
+          <h3>✨ 祝福卡（開局每人＆每位宿管各 1 張一次性秘技）</h3>
+          <ul>
+            <li><code>👟 疾步 (+1格)</code>、<code>🎲 幸運重骰</code>、<code>🤫/👂 噪音距離 ±1</code>、<code>🪙 假噪音誘餌（學生專屬）</code>。</li>
           </ul>
         </div>
       </div>
