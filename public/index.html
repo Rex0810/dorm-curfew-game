@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>午夜宵禁大作戰｜校園潛行桌遊</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Toast Notification -->
+    <div id="toast-container"></div>
+
+    <!-- Landing Screen -->
+    <section id="screen-home" class="screen active">
+      <div class="home-card">
+        <div class="brand-badge">🌙 青楓高中・午夜宿舍樓</div>
+        <h1 class="brand-title">午夜宵禁大作戰</h1>
+        <p class="brand-sub">2–8 人手機多人非對稱捉迷藏｜教官＆舍監 vs 偷溜學生</p>
+
+        <div class="form-group">
+          <label for="input-name">你的暱稱</label>
+          <input id="input-name" type="text" maxlength="14" placeholder="例如：阿明、小芸" autocomplete="off" />
+        </div>
+
+        <button id="btn-create-room" class="btn btn-primary btn-lg">✨ 建立新房間（當房主）</button>
+
+        <div class="divider"><span>或輸入房號加入好友</span></div>
+
+        <div class="join-row">
+          <input id="input-room-code" type="text" maxlength="6" placeholder="4 碼房號" autocomplete="off" />
+          <button id="btn-join-room" class="btn btn-secondary">加入房間</button>
+        </div>
+
+        <div class="home-footer-actions">
+          <button id="btn-open-rules-home" class="btn btn-ghost">📖 完整玩法與第二版視線規則</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lobby Screen -->
+    <section id="screen-lobby" class="screen">
+      <header class="lobby-header">
+        <div>
+          <span class="label-sm">房間代碼</span>
+          <div class="room-code-display" id="lobby-room-code">----</div>
+        </div>
+        <div class="lobby-header-btns">
+          <button id="btn-copy-link" class="btn btn-secondary btn-sm">🔗 複製邀請連結</button>
+          <button id="btn-leave-lobby" class="btn btn-ghost btn-sm">離開</button>
+        </div>
+      </header>
+
+      <div class="lobby-body">
+        <div class="panel-card">
+          <div class="panel-title-row">
+            <h2>你的志願陣營</h2>
+            <span class="hint-text">開局時由系統平衡分配</span>
+          </div>
+          <div class="role-selector" id="role-selector">
+            <button class="role-btn active" data-role="auto">🎲 隨機皆可</button>
+            <button class="role-btn" data-role="student">🌙 想當學生</button>
+            <button class="role-btn" data-role="guard">🔦 想當宿管</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-title-row">
+            <h2>房間玩家 <span id="lobby-player-count">(0/8)</span></h2>
+            <button id="btn-open-rules-lobby" class="btn btn-ghost btn-xs">📖 規則</button>
+          </div>
+          <ul id="lobby-player-list" class="player-list"></ul>
+
+          <div id="host-bot-controls" class="bot-controls hidden">
+            <button id="btn-add-bot-student" class="btn btn-outline btn-sm">＋ 電腦（學生）</button>
+            <button id="btn-add-bot-guard" class="btn btn-outline btn-sm">＋ 電腦（宿管）</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="lobby-footer">
+        <div id="lobby-wait-msg" class="wait-msg">等待房主開始遊戲…</div>
+        <button id="btn-start-game" class="btn btn-primary btn-lg hidden">🚀 開始午夜行動！</button>
+      </footer>
+    </section>
+
+    <!-- Main Game Screen -->
+    <section id="screen-game" class="screen game-layout">
+      <!-- Top HUD -->
+      <header class="game-hud">
+        <div class="hud-left">
+          <span class="hud-pill hud-round" id="hud-round">R1/15</span>
+          <span class="hud-pill hud-phase" id="hud-phase">學生潛行</span>
+        </div>
+        <div class="hud-center">
+          <span class="hud-pill hud-score" id="hud-score">🚨 0/4</span>
+        </div>
+        <div class="hud-right">
+          <button id="btn-toggle-sound" class="icon-btn" title="音效開關">🔊</button>
+          <button id="btn-open-rules-game" class="icon-btn" title="規則說明">❓</button>
+          <button id="btn-toggle-drawer" class="icon-btn" title="戰況與聊天">💬</button>
+        </div>
+      </header>
+
+      <!-- Mission / Status Banner -->
+      <div id="status-banner" class="status-banner"></div>
+
+      <!-- Interactive Map Viewport -->
+      <main class="map-stage" id="map-stage">
+        <div id="map-svg-wrapper" class="map-svg-wrapper"></div>
+
+        <!-- Floating Map Controls -->
+        <div class="map-floating-controls">
+          <button id="btn-zoom-in" class="map-ctrl-btn" title="放大">＋</button>
+          <button id="btn-zoom-out" class="map-ctrl-btn" title="縮小">－</button>
+          <button id="btn-zoom-reset" class="map-ctrl-btn" title="重設視角">⌖</button>
+        </div>
+
+        <!-- Legend Pill -->
+        <div class="map-legend">
+          <span class="legend-item"><i class="dot dot-vision"></i>視線</span>
+          <span class="legend-item"><i class="dot dot-door-closed"></i>關門</span>
+          <span class="legend-item"><i class="dot dot-curtain"></i>布簾</span>
+          <span class="legend-item"><i class="dot dot-noise"></i>噪音</span>
+        </div>
+      </main>
+
+      <!-- Bottom Tactile Control Panel -->
+      <section class="action-dock" id="action-dock"></section>
+
+      <!-- Slide-up Drawer for Logs & Chat -->
+      <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+      <aside id="side-drawer" class="side-drawer hidden">
+        <div class="drawer-header">
+          <div class="drawer-tabs">
+            <button class="drawer-tab active" data-tab="logs">📜 戰況紀錄</button>
+            <button class="drawer-tab" data-tab="players">👥 玩家狀態</button>
+            <button class="drawer-tab" data-tab="chat">💬 聊天室</button>
+          </div>
+          <button id="btn-close-drawer" class="icon-btn">✕</button>
+        </div>
+        <div class="drawer-content" id="drawer-content-logs"></div>
+        <div class="drawer-content hidden" id="drawer-content-players"></div>
+        <div class="drawer-content hidden" id="drawer-content-chat">
+          <div id="chat-messages" class="chat-messages"></div>
+          <div class="quick-emotes">
+            <button class="emote-btn" data-text="噓…安靜點！🤫">🤫 安靜</button>
+            <button class="emote-btn" data-text="教官來了快閃！🏃">🏃 快閃</button>
+            <button class="emote-btn" data-text="我聽到聲音囉 👂">👂 聽到了</button>
+            <button class="emote-btn" data-text="這波穩了 😎">😎 穩了</button>
+          </div>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" type="text" maxlength="80" placeholder="輸入訊息…" autocomplete="off" />
+            <button type="submit" class="btn btn-primary btn-sm">送出</button>
+          </form>
+        </div>
+      </aside>
+
+      <!-- Game Over Modal -->
+      <div id="gameover-modal" class="modal hidden">
+        <div class="modal-card gameover-card">
+          <div id="gameover-badge" class="gameover-badge">🏆</div>
+          <h2 id="gameover-title">遊戲結束</h2>
+          <p id="gameover-reason" class="gameover-reason"></p>
+          <div id="gameover-summary" class="gameover-summary"></div>
+          <div class="modal-actions">
+            <button id="btn-inspect-map" class="btn btn-secondary">🗺️ 查看最終全圖位置</button>
+            <button id="btn-back-lobby" class="btn btn-primary hidden">🔄 回到大廳再玩一局</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Rules Modal -->
+    <div id="rules-modal" class="modal hidden">
+      <div class="modal-card rules-card">
+        <div class="modal-header">
+          <h2>📖 午夜宵禁大作戰・規則速覽</h2>
+          <button id="btn-close-rules" class="icon-btn">✕</button>
+        </div>
+        <div class="rules-body">
+          <h3>🎯 勝利目標（最多 15 回合）</h3>
+          <ul>
+            <li><strong>🌙 偷溜學生（1–6 人）</strong>：依序完成三步驟並<strong>停在目標點結束該回合</strong>：① 拿取指定<strong>🔑 鑰匙</strong> → ② 抵達<strong>秘密目標室</strong>取得違禁品 → ③ 平安返回<strong>🏠 自己寢室</strong>即勝！</li>
+            <li><strong>🔦 宿管陣營（總教官＆值班舍監）</strong>：累積抓捕次數達到目標（等同總人數，最低 3 次），或撐過 <strong>15 回合</strong>天亮即獲勝！</li>
+          </ul>
+
+          <h3>👁️ 第二版簡化區域視線規則</h3>
+          <ul>
+            <li>地圖發亮區域即為宿管目前視線：宿管可看見<strong>自己所在的整個區域</strong>，以及透過<strong>「已開啟的房門」</strong>直通的相鄰區域。</li>
+            <li><strong>🧱 牆壁</strong>、<strong>🔒 關閉的房門</strong> 與 <strong>🟣 隔簾／花圃樹叢／曬衣布簾</strong> 都會<strong>完全阻擋視線</strong>！（通過布簾不需開門，是躲避追緝的絕佳掩護。）</li>
+            <li>走過關閉的房門會自動推開；結束移動後可免費開關身旁一扇門（例如出房門後順手帶上！）。</li>
+          </ul>
+
+          <h3>👣 移動速度與噪音判定</h3>
+          <ul>
+            <li>第 1 回合學生可連續潛行 <strong>2 次</strong>，趁宿管還沒出值班室搶先出發！</li>
+            <li>每回合學生可秘密走 0–5 步：<strong>0 步（-3）</strong>、<strong>1–2 步（-2）</strong>、<strong>3–4 步（-1）</strong>、<strong>5 步狂奔（0）</strong>。</li>
+            <li>若宿管上回合維持 <strong>≤ 4 步巡邏聆聽</strong>，系統會為隱藏學生擲 <code>1d6 + 噪音修正</code>，聲音過大時會在地圖上產生<strong>🔊 噪音波紋</strong>提示方向。</li>
+            <li>宿管也可走 <strong>5–6 步全力追捕</strong>，但會因腳步太大導致下回合無法聽聲！</li>
+          </ul>
+
+          <h3>🚨 現形與抓捕</h3>
+          <ul>
+            <li>進入宿管視線會立刻<strong>現形</strong>在地圖上；若甩開視線，會在脫離處留下<strong>💨 消失方向標記</strong>。</li>
+            <li>宿管走上學生所在格即<strong>當場抓獲</strong>：宿管 +1 分，學生被押回自己寢室並沒收已取得的違禁品（鑰匙會保留）。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

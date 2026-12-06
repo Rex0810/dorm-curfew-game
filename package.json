@@ -1,0 +1,19 @@
+{
+  "name": "dorm-curfew-game",
+  "version": "1.0.0",
+  "description": "午夜宵禁大作戰 — 校園宿舍主題非對稱隱密移動多人網頁桌遊",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
