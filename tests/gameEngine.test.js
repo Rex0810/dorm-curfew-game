@@ -77,23 +77,23 @@ test('Host can manually assign any player role or one-click randomize roles in l
   assert.equal(students.length, 2);
 });
 
-test('Asymmetric Zone Vision: 7-dot long hall & 13-dot courtyard vs student curtain pockets', () => {
-  // Guard in North Hall West sees all 7 dots NH1..NH7, NOT dorm D1, NOT NH8 past curtain, NOT WH1 past curtain
-  const vHall = computeGuardVision('NH2');
+test('Asymmetric Zone Vision: 7-dot East Glass Hall & 13-dot offset Courtyard vs student curtain pockets', () => {
+  // Guard in East Grand Glass Hall sees all 7 vertical dots EG1..EG7, NOT NE2 past curtain, NOT EV1 past curtain, NOT PC1 past door
+  const vHall = computeGuardVision('EG2');
   assert.equal(vHall.visibleNodes.size, 7);
-  assert.ok(vHall.visibleNodes.has('NH1'));
-  assert.ok(vHall.visibleNodes.has('NH7'));
-  assert.equal(vHall.visibleNodes.has('D1'), false, 'Dorm door blocks sight');
-  assert.equal(vHall.visibleNodes.has('NH8'), false, 'Curtain NH7-NH8 blocks sight');
-  assert.equal(vHall.visibleNodes.has('WH1'), false, 'Corner curtain blocks sight');
+  assert.ok(vHall.visibleNodes.has('EG1'));
+  assert.ok(vHall.visibleNodes.has('EG7'));
+  assert.equal(vHall.visibleNodes.has('NE2'), false, 'North curtain blocks sight');
+  assert.equal(vHall.visibleNodes.has('EV1'), false, 'South vestibule curtain blocks sight');
+  assert.equal(vHall.visibleNodes.has('PC1'), false, 'Computer lab door blocks sight');
 
-  // Guard in Central Courtyard sees all 13 yard nodes, NOT 3-dot bush or 3-dot rack islands!
+  // Guard in Central Offset Courtyard sees all 13 yard nodes, NOT horizontal greenhouse bush or vertical drying rack!
   const vYard = computeGuardVision('YARD_C');
   assert.equal(vYard.visibleNodes.size, 13);
-  assert.ok(vYard.visibleNodes.has('Y_N'));
-  assert.ok(vYard.visibleNodes.has('Y_S1'));
-  assert.equal(vYard.visibleNodes.has('BUSH1'), false, 'Bush curtain island shields student');
-  assert.equal(vYard.visibleNodes.has('RACK1'), false, 'Rack curtain island shields student');
+  assert.ok(vYard.visibleNodes.has('Y_N1'));
+  assert.ok(vYard.visibleNodes.has('Y_S2'));
+  assert.equal(vYard.visibleNodes.has('BUSH1'), false, 'Greenhouse bush curtain island shields student');
+  assert.equal(vYard.visibleNodes.has('RACK1'), false, 'Drying rack curtain island shields student');
 
   // Guard in Snack main hall does NOT see students hiding behind curtain in snack_back!
   const vSnack = computeGuardVision('SNK2');
@@ -101,8 +101,8 @@ test('Asymmetric Zone Vision: 7-dot long hall & 13-dot courtyard vs student curt
   assert.equal(vSnack.visibleNodes.has('SNK_B1'), false, 'Snack backroom curtain shields student');
 });
 
-test('Unique colored keys & locked door restriction on 146-node map', () => {
-  const game = new DormCurfewGame('KEY146', { rng: fixedRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]) });
+test('Unique colored keys & locked door restriction on 148-node asymmetric map', () => {
+  const game = new DormCurfewGame('KEY148', { rng: fixedRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]) });
   game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
   game.addPlayer({ id: 's1', name: '小明', preferredRole: 'student' });
   game.addPlayer({ id: 's2', name: '小美', preferredRole: 'student' });
@@ -113,27 +113,28 @@ test('Unique colored keys & locked door restriction on 146-node map', () => {
   assert.notEqual(s1.keyId, s2.keyId);
   assert.notEqual(s1.wishId, s2.wishId);
 
-  // WH1 -> SNK2 is a locked_door
-  s1.nodeId = 'WH1';
+  // NW1 -> SNK1 is a locked_door
+  s1.nodeId = 'NW1';
   s1.hasKey = false;
   s1.keyId = 'key_red';
   s1.keyNodeId = 'KW2';
 
-  assert.equal(game.submitStudentMove('s1', { path: ['WH1', 'SNK2'] }).ok, false);
+  assert.equal(game.submitStudentMove('s1', { path: ['NW1', 'SNK1'] }).ok, false);
 
-  // Move to own red key KW2 via WH1 -> KW1 -> KW2 (2 steps)
-  assert.equal(game.submitStudentMove('s1', { path: ['WH1', 'KW1', 'KW2'] }).ok, true);
+  // Move to own red key KW2 via WN1 -> KW1 -> KW2 (2 steps)
+  s1.nodeId = 'WN1';
+  assert.equal(game.submitStudentMove('s1', { path: ['WN1', 'KW1', 'KW2'] }).ok, true);
   assert.equal(game.submitStudentMove('s2', { path: [s2.nodeId] }).ok, true);
   assert.equal(s1.hasKey, true);
 
-  // Now student can traverse locked_door WH1 -> SNK2
+  // Now student can traverse locked_door NW1 -> SNK1
   game.phase = 'student_turn';
-  s1.nodeId = 'WH1';
-  assert.equal(game.submitStudentMove('s1', { path: ['WH1', 'SNK2'] }).ok, true);
+  s1.nodeId = 'NW1';
+  assert.equal(game.submitStudentMove('s1', { path: ['NW1', 'SNK1'] }).ok, true);
 });
 
 test('Guard movement records lastGuardReplay with full path and hearing roll, and enforces min 3 steps', () => {
-  const game = new DormCurfewGame('REP146', { rng: fixedRng([0.85]) });
+  const game = new DormCurfewGame('REP148', { rng: fixedRng([0.85]) });
   game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
   game.addPlayer({ id: 's1', name: '小明', preferredRole: 'student' });
   game.startGame('g1');
@@ -144,21 +145,21 @@ test('Guard movement records lastGuardReplay with full path and hearing roll, an
   assert.equal(game.submitStudentMove('s1', { path: ['D1'] }).ok, true);
   assert.equal(game.phase, 'guard_turn');
 
-  // Chief walks 3 steps: OFFICE_W -> OFF_NW -> NH6 -> NH5
-  assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'NH5' }).ok, true);
-  // Warden walks 3 steps: OFFICE_E -> OFF_NE -> NH9 -> NH10
-  assert.equal(game.moveGuardStep('g1', { guardId: 'warden', targetNodeId: 'NH10' }).ok, true);
+  // Chief walks 3 steps: OFFICE_W -> OFF_NW -> NW6 -> NW5
+  assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'NW5' }).ok, true);
+  // Warden walks 3 steps: OFFICE_E -> BC3 -> BC2 -> EG1
+  assert.equal(game.moveGuardStep('g1', { guardId: 'warden', targetNodeId: 'EG1' }).ok, true);
   assert.equal(game.endGuardTurn('g1').ok, true);
 
   assert.equal(game.phase, 'student_turn');
   assert.equal(game.round, 2);
   assert.ok(game.lastGuardReplay);
-  assert.deepEqual(game.lastGuardReplay.guards[0].path, ['OFFICE_W', 'OFF_NW', 'NH6', 'NH5']);
+  assert.deepEqual(game.lastGuardReplay.guards[0].path, ['OFFICE_W', 'OFF_NW', 'NW6', 'NW5']);
   assert.ok(game.lastGuardReplay.guards[0].listenRoll.total >= 1);
 });
 
-test('Official Path Cards Mode works end-to-end on 146-node grand campus', () => {
-  const game = new DormCurfewGame('PC146', { rng: fixedRng([0.15, 0.55, 0.35, 0.75, 0.25]) });
+test('Official Path Cards Mode works end-to-end on 148-node asymmetric campus', () => {
+  const game = new DormCurfewGame('PC148', { rng: fixedRng([0.15, 0.55, 0.35, 0.75, 0.25]) });
   game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
   game.addPlayer({ id: 's1', name: '小明', preferredRole: 'student' });
 
@@ -174,7 +175,7 @@ test('Official Path Cards Mode works end-to-end on 146-node grand campus', () =>
   assert.equal(game.selectGuardPathCard('g1', { guardId: 'chief', cardId: 'pc_offw_yard' }).ok, true);
   // Off-route move rejected
   assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'OFF_NW' }).ok, false);
-  // On-route move to YARD_C (3 steps: OFFICE_W -> OFFICE_C -> Y_N -> YARD_C) completes hexagon!
+  // On-route move to YARD_C (4 steps: OFFICE_W -> OFFICE_C -> Y_N1 -> Y_CL -> YARD_C) completes hexagon!
   assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'YARD_C' }).ok, true);
   assert.equal(chief.activeRouteNodes.length, 0);
   assert.ok(game.getAvailablePathCardsForGuard(chief).some((c) => c.isUTurn));
@@ -211,17 +212,17 @@ test('Game over exposes chief and warden performance stats regardless of which t
   const midState = gWin.getStateForPlayer('s1');
   assert.equal(midState.guards[0].stats, null);
 
-  // Force guard_turn and test chief spotting (pauses on NH6) -> capturing (reaches NH5)
+  // Force guard_turn and test chief spotting (pauses on NW6) -> capturing (reaches NW5)
   gWin.phase = 'guard_turn';
   gWin.guardCaptureTarget = 1;
   const chiefCtrl = gWin.guards.find((g) => g.id === 'chief').controllerId;
   const wardenCtrl = gWin.guards.find((g) => g.id === 'warden').controllerId;
   const s1 = gWin.players.get('s1');
-  s1.nodeId = 'NH5'; // inside hall_nw
-  const step1 = gWin.moveGuardStep(chiefCtrl, { guardId: 'chief', targetNodeId: 'NH5' });
+  s1.nodeId = 'NW5'; // inside hall_nw_e
+  const step1 = gWin.moveGuardStep(chiefCtrl, { guardId: 'chief', targetNodeId: 'NW5' });
   assert.equal(step1.ok, true);
-  assert.equal(step1.spottedEvents.length, 1); // spotted on NH6, paused before capture
-  const step2 = gWin.moveGuardStep(chiefCtrl, { guardId: 'chief', targetNodeId: 'NH5' });
+  assert.equal(step1.spottedEvents.length, 1); // spotted on NW6, paused before capture
+  const step2 = gWin.moveGuardStep(chiefCtrl, { guardId: 'chief', targetNodeId: 'NW5' });
   assert.equal(step2.ok, true);
   assert.equal(step2.gameOver, true);
 
