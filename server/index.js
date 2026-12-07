@@ -6,6 +6,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { DormCurfewGame } from './gameEngine.js';
 import { runBotActionsForRoom } from './botAI.js';
+import { MAX_PLAYERS } from '../shared/rules.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -155,26 +156,42 @@ wss.on('connection', (ws) => {
         return sendJson(ws, { type: 'error', message: `找不到房號「${code}」，請確認房號是否正確` });
       }
 
-      // Check reconnect token first
+      // 1. Check reconnect token first
+      let reconnectedPlayer = null;
+      let reconnectReason = '重新連線回到遊戲';
       if (msg.reconnectToken) {
-        const existing = [...room.game.players.values()].find(
+        reconnectedPlayer = [...room.game.players.values()].find(
           (p) => p.reconnectToken === msg.reconnectToken
         );
-        if (existing) {
-          existing.connected = true;
-          room.sockets.set(existing.id, ws);
-          ws.roomCode = code;
-          ws.playerId = existing.id;
-          room.game.addLog(`${existing.name} 重新連線回到遊戲`);
-          sendJson(ws, {
-            type: 'joined',
-            roomCode: code,
-            playerId: existing.id,
-            reconnectToken: existing.reconnectToken
-          });
-          broadcastRoomState(code);
-          return;
+      }
+
+      // 2. Fallback: if game already started, allow reclaiming a disconnected human slot by exact trimmed name
+      if (!reconnectedPlayer && room.game.phase !== 'lobby' && msg.name) {
+        const cleanName = String(msg.name).trim().toLowerCase();
+        if (cleanName) {
+          reconnectedPlayer = [...room.game.players.values()].find(
+            (p) => !p.isBot && !p.connected && p.name.trim().toLowerCase() === cleanName
+          );
+          if (reconnectedPlayer) {
+            reconnectReason = '透過暱稱重新連線回到遊戲';
+          }
         }
+      }
+
+      if (reconnectedPlayer) {
+        reconnectedPlayer.connected = true;
+        room.sockets.set(reconnectedPlayer.id, ws);
+        ws.roomCode = code;
+        ws.playerId = reconnectedPlayer.id;
+        room.game.addLog(`${reconnectedPlayer.name} ${reconnectReason}`);
+        sendJson(ws, {
+          type: 'joined',
+          roomCode: code,
+          playerId: reconnectedPlayer.id,
+          reconnectToken: reconnectedPlayer.reconnectToken
+        });
+        broadcastRoomState(code);
+        return;
       }
 
       const playerId = generatePlayerId();
@@ -244,20 +261,45 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    const addSingleBot = (preferredRole = 'auto') => {
+      const usedNames = new Set([...game.players.values()].map((p) => p.name));
+      const botNames = ['阿明', '小華', '阿傑', '小芸', '大雄', '美美', '阿哲', '小琪'];
+      const botNum = [...game.players.values()].filter((p) => p.isBot).length + 1;
+      const pickedName = botNames.find((n) => !usedNames.has(n)) || `電腦${botNum}`;
+      return game.addPlayer({
+        id: `bot_${Date.now().toString(36)}_${botNum}_${Math.floor(Math.random() * 1000)}`,
+        name: pickedName,
+        isBot: true,
+        preferredRole
+      });
+    };
+
     if (type === 'add_bot') {
       if (ws.playerId !== game.hostPlayerId) {
         return sendJson(ws, { type: 'error', message: '只有房主可以新增電腦玩家' });
       }
-      const botRole = msg.preferredRole || 'auto';
-      const botNum = [...game.players.values()].filter((p) => p.isBot).length + 1;
-      const botNames = ['阿明', '小華', '阿傑', '小芸', '大雄', '美美', '阿哲'];
-      const res = game.addPlayer({
-        id: `bot_${Date.now().toString(36)}_${botNum}`,
-        name: botNames[(botNum - 1) % botNames.length],
-        isBot: true,
-        preferredRole: botRole
-      });
+      const res = addSingleBot(msg.preferredRole || 'auto');
       if (!res.ok) return sendJson(ws, { type: 'error', message: res.error });
+      broadcastRoomState(ws.roomCode);
+      return;
+    }
+
+    if (type === 'fill_bots') {
+      if (ws.playerId !== game.hostPlayerId) {
+        return sendJson(ws, { type: 'error', message: '只有房主可以補滿電腦玩家' });
+      }
+      if (game.phase !== 'lobby') {
+        return sendJson(ws, { type: 'error', message: '僅能在大廳補滿電腦玩家' });
+      }
+      let added = 0;
+      while (game.players.size < MAX_PLAYERS) {
+        const res = addSingleBot('auto');
+        if (!res.ok) break;
+        added++;
+      }
+      if (added === 0) {
+        return sendJson(ws, { type: 'error', message: `房間已滿（${MAX_PLAYERS}/${MAX_PLAYERS} 人）` });
+      }
       broadcastRoomState(ws.roomCode);
       return;
     }
@@ -363,7 +405,7 @@ function handleDisconnect(ws, explicitLeave) {
       const p = room.game.players.get(playerId);
       if (p) {
         p.connected = false;
-        room.game.addLog(`${p.name} 暫時斷線（可重整自動重連）`);
+        room.game.addLog(`${p.name} 暫時斷線（重開網頁或以同暱稱加入即可重連）`);
       }
     }
 

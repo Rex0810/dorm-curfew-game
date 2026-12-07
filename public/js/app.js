@@ -32,6 +32,7 @@ const client = {
   chatList: [],
   dismissedGameOver: false,
   shownIntroMissionRound: false,
+  autoReconnecting: false,
 
   // Replay animation state
   lastPlayedReplayId: null,
@@ -64,21 +65,41 @@ function showScreen(name) {
   }
 }
 
+const SESSION_STORAGE_KEY = 'dorm_curfew_session';
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+function loadSavedSession() {
+  const raw = localStorage.getItem(SESSION_STORAGE_KEY) || sessionStorage.getItem(SESSION_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed?.roomCode || !parsed?.reconnectToken) return null;
+    if (parsed.savedAt && Date.now() - parsed.savedAt > SESSION_TTL_MS) {
+      clearSession();
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 function saveSession() {
   if (client.roomCode && client.reconnectToken) {
-    sessionStorage.setItem(
-      'dorm_curfew_session',
-      JSON.stringify({
-        roomCode: client.roomCode,
-        reconnectToken: client.reconnectToken,
-        name: $('input-name').value.trim()
-      })
-    );
+    const payload = JSON.stringify({
+      roomCode: client.roomCode,
+      reconnectToken: client.reconnectToken,
+      name: $('input-name').value.trim(),
+      savedAt: Date.now()
+    });
+    localStorage.setItem(SESSION_STORAGE_KEY, payload);
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
   }
 }
 
 function clearSession() {
-  sessionStorage.removeItem('dorm_curfew_session');
+  localStorage.removeItem(SESSION_STORAGE_KEY);
+  sessionStorage.removeItem(SESSION_STORAGE_KEY);
 }
 
 function escapeHtml(str) {
@@ -146,11 +167,18 @@ function connectAndSend(firstMessage) {
     if (msg.type === 'pong') return;
 
     if (msg.type === 'error') {
+      if (client.autoReconnecting) {
+        client.autoReconnecting = false;
+        clearSession();
+        showToast('上次的房間已結束，請重新建立或加入房間', 'info');
+        return;
+      }
       showToast(msg.message, 'error');
       return;
     }
 
     if (msg.type === 'joined') {
+      client.autoReconnecting = false;
       client.roomCode = msg.roomCode;
       client.playerId = msg.playerId;
       client.reconnectToken = msg.reconnectToken;
@@ -537,9 +565,11 @@ function renderLobby() {
     btn.addEventListener('click', () => send({ type: 'remove_bot', botId: btn.dataset.removeBot }));
   });
 
+  const remainingSlots = Math.max(0, 8 - s.players.length);
   $('btn-host-randomize').classList.toggle('hidden', !isHost || s.players.length < 2);
   $('host-assign-hint').classList.toggle('hidden', !isHost);
-  $('host-bot-controls').classList.toggle('hidden', !isHost || s.players.length >= 8);
+  $('host-bot-controls').classList.toggle('hidden', !isHost || remainingSlots === 0);
+  $('btn-fill-bots').textContent = `🤖 一鍵補滿電腦 (+${remainingSlots})`;
   $('btn-start-game').classList.toggle('hidden', !isHost);
   $('lobby-wait-msg').classList.toggle('hidden', isHost);
   $('btn-start-game').disabled = s.players.length < 2;
@@ -1390,7 +1420,12 @@ $('btn-join-room').addEventListener('click', () => {
     return;
   }
   localStorage.setItem('dorm_curfew_name', name);
-  connectAndSend({ type: 'join_room', name, roomCode });
+  const saved = loadSavedSession();
+  const payload = { type: 'join_room', name, roomCode };
+  if (saved && saved.roomCode === roomCode && saved.reconnectToken) {
+    payload.reconnectToken = saved.reconnectToken;
+  }
+  connectAndSend(payload);
 });
 
 $('btn-copy-link').addEventListener('click', async () => {
@@ -1424,8 +1459,8 @@ $('btn-host-randomize').addEventListener('click', () => {
   send({ type: 'host_randomize_roles' });
   sfx.step();
 });
-$('btn-add-bot-student').addEventListener('click', () => send({ type: 'add_bot', preferredRole: 'student' }));
-$('btn-add-bot-guard').addEventListener('click', () => send({ type: 'add_bot', preferredRole: 'guard' }));
+$('btn-add-bot').addEventListener('click', () => send({ type: 'add_bot' }));
+$('btn-fill-bots').addEventListener('click', () => send({ type: 'fill_bots' }));
 $('btn-start-game').addEventListener('click', () => send({ type: 'start_game' }));
 
 // Replay Controls
@@ -1525,16 +1560,13 @@ if (urlRoom) {
   $('input-room-code').value = urlRoom.toUpperCase();
 }
 
-const savedSession = sessionStorage.getItem('dorm_curfew_session');
-if (savedSession) {
-  try {
-    const parsed = JSON.parse(savedSession);
-    if (parsed.roomCode && parsed.reconnectToken && (!urlRoom || urlRoom.toUpperCase() === parsed.roomCode)) {
-      connectAndSend({
-        type: 'join_room',
-        roomCode: parsed.roomCode,
-        reconnectToken: parsed.reconnectToken
-      });
-    }
-  } catch {}
+const savedSession = loadSavedSession();
+if (savedSession && (!urlRoom || urlRoom.toUpperCase() === savedSession.roomCode)) {
+  client.autoReconnecting = true;
+  connectAndSend({
+    type: 'join_room',
+    roomCode: savedSession.roomCode,
+    reconnectToken: savedSession.reconnectToken,
+    name: savedSession.name || savedName || undefined
+  });
 }
