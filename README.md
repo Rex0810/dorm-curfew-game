@@ -23,22 +23,16 @@ cd /Users/rex/Documents/Project/dorm-curfew-game
 
 ---
 
-## 🌐 讓不同地點的朋友用手機連線（免費部署方式）
+## 🌐 讓不同地點的朋友用手機連線（Mac Mini 自架＋Cloudflare Tunnel）
 
-### 方式一：Render.com 一鍵免費部署（推薦，免設定伺服器）
-1. 將本資料夾上傳到你的 GitHub 儲存庫。
-2. 登入 [Render](https://render.com/) → **New +** → **Blueprint** → 選擇該儲存庫。
-3. Render 會自動讀取專案內的 `render.yaml` 完成部署，給你一個 `https://xxx.onrender.com` 網址，直接傳給朋友手機開玩！
-
-### 方式二：Railway / Zeabur / Fly.io
-- 專案已內建 `Dockerfile` 與 `package.json`，連線 GitHub 即可自動偵測並部署（支援 WebSocket）。
-
-### 方式三：免上傳臨時公開連線（Cloudflare Quick Tunnel）
-如果你只想今晚立刻跟遠端朋友玩，啟動 `./start.sh` 後另開終端機執行：
+直接執行內建腳本即可同時啟動本機伺服器與 Cloudflare Quick Tunnel（免固定 IP、免開路由器 Port）：
 ```bash
-cloudflared tunnel --url http://localhost:3000
+cd /Users/rex/Documents/Project/dorm-curfew-game
+./start-tunnel.sh
 ```
-將產生的 `https://xxxx.trycloudflare.com` 網址貼給朋友即可！
+終端機會產生一組 `https://xxxx.trycloudflare.com` 公開網址，直接貼給朋友即可開玩！
+
+> 專案內亦保留 `Dockerfile` 與 `package.json`，若日後需要改部署至其他支援 WebSocket 的容器平台也能直接建置。
 
 ---
 

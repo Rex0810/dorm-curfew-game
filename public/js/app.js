@@ -113,7 +113,7 @@ function connectAndSend(firstMessage) {
   let opened = false;
   const slowWakeTimer = setTimeout(() => {
     if (!opened) {
-      showToast('⏳ 免費雲端伺服器喚醒中，約需 15–30 秒請稍候…', 'alert');
+      showToast('⏳ 伺服器連線中，請稍候…', 'alert');
     }
   }, 2500);
 
