@@ -57,6 +57,7 @@ export class DormCurfewGame {
     this.noiseTokens = []; // [{ id, nodeId, guardId, guardName, sourceLabel, round }]
     this.vanishedTokens = []; // [{ id, studentId, studentName, color, nodeId, nextNodeId, round }]
     this.lastGuardReplay = null; // Animation replay data for end-of-round guard movement & hearing
+    this.matchReplay = null; // Full-match all-player timeline replay (exposed when phase === 'finished')
     this.guardCaptureScore = 0;
     this.guardCaptureTarget = 4;
 
@@ -375,6 +376,29 @@ export class DormCurfewGame {
     this.noiseTokens = [];
     this.vanishedTokens = [];
     this.lastGuardReplay = null;
+    this.matchReplay = {
+      initialStudents: studentPlayers.map((sp) => ({
+        id: sp.id,
+        name: sp.name,
+        color: sp.color,
+        avatarIndex: sp.avatarIndex,
+        dormNodeId: sp.dormNodeId,
+        keyId: sp.keyId,
+        keyNodeId: sp.keyNodeId,
+        wishId: sp.wishId,
+        wishNodeId: sp.wishNodeId
+      })),
+      initialGuards: this.guards.map((g) => ({
+        id: g.id,
+        name: g.name,
+        badge: g.badge,
+        avatar: g.avatar,
+        color: g.color,
+        nodeId: g.nodeId,
+        facingAngle: g.facingAngle
+      })),
+      frames: []
+    };
     this.guardCaptureScore = 0;
     this.guardCaptureTarget = Math.max(2, allPlayers.length);
     this.round = 1;
@@ -550,6 +574,8 @@ export class DormCurfewGame {
     const winnersThisTurn = [];
     const speedSummaries = [];
     const fakeNoises = [];
+    const studentReplayMoves = [];
+    const frameNoiseTokens = [];
 
     for (const s of students) {
       const move = s.pendingMove;
@@ -571,6 +597,8 @@ export class DormCurfewGame {
       let lastVisibleOnPath = wasVisible ? s.nodeId : null;
       let firstHiddenAfterVisible = null;
       let bumpedAndCaught = false;
+      let bumpedStepIdx = -1;
+      let bumpedGuardName = '';
 
       // Step-by-step path traversal (checks intermediate vision & bumping into guard!)
       for (let i = 1; i < move.path.length; i++) {
@@ -584,6 +612,8 @@ export class DormCurfewGame {
             s.nodeId = curr;
             this._captureStudent(bumpedGuard, s, '正面撞上');
             bumpedAndCaught = true;
+            bumpedStepIdx = i;
+            bumpedGuardName = bumpedGuard.name;
             break;
           }
         }
@@ -602,6 +632,20 @@ export class DormCurfewGame {
         s.lastSpeedName = `${move.speed.name}(被抓)`;
         s.lastNoiseMod = move.speed.noiseMod;
         speedSummaries.push(`${s.name}：撞見宿管🚨`);
+        studentReplayMoves.push({
+          id: s.id,
+          name: s.name,
+          color: s.color,
+          path: move.path.slice(0, bumpedStepIdx + 1),
+          speedCode: move.speed.code,
+          speedName: move.speed.name,
+          hasKey: s.hasKey,
+          hasWish: s.hasWish,
+          caught: s.caught,
+          visible: s.visible,
+          escaped: false,
+          events: [{ stepIndex: bumpedStepIdx, type: 'captured', text: `🚨 ${s.name} 撞上${bumpedGuardName}！` }]
+        });
         continue;
       }
 
@@ -612,6 +656,8 @@ export class DormCurfewGame {
       s.lastNoiseMod = move.speed.noiseMod;
 
       const endInSight = guardVision.visibleNodes.has(endNode);
+      const stepEvents = [];
+      const lastStep = move.path.length - 1;
 
       // Official Caught release rule (p.18):
       // If caught student ends movement in a room/zone with NO guard present (or reaches own dorm),
@@ -634,6 +680,7 @@ export class DormCurfewGame {
                 g.stats.spots += 1;
               }
             }
+            stepEvents.push({ stepIndex: lastStep, type: 'spotted', text: `🔦 ${s.name} 暴露在視線中！` });
             this.addLog(`🔦 ${s.name} 進入宿管視線（${NODE_BY_ID[endNode].label}）！`, 'alert');
           }
         } else {
@@ -661,11 +708,13 @@ export class DormCurfewGame {
         s.hasKey = true;
         const k = KEY_BY_ID[s.keyId];
         eventLabel = `取得${k?.name || '鑰匙'}`;
+        stepEvents.push({ stepIndex: lastStep, type: 'key', text: `🔑 ${s.name} 取得${k?.name || '鑰匙'}！` });
       }
       if (!s.caught && s.hasKey && !s.hasWish && s.nodeId === s.wishNodeId) {
         s.hasWish = true;
         const w = WISH_BY_ID[s.wishId];
         eventLabel = `取得${w?.itemName || '違禁品'}`;
+        stepEvents.push({ stepIndex: lastStep, type: 'wish', text: `${w?.icon || '★'} ${s.name} 拿到${w?.itemName || '違禁品'}！` });
       }
 
       s.history.push({
@@ -679,10 +728,28 @@ export class DormCurfewGame {
       speedSummaries.push(`${s.name}：${move.speed.name}(${move.speed.code})`);
 
       // Victory check
-      if (!s.caught && s.hasKey && s.hasWish && s.nodeId === s.dormNodeId) {
+      const escapedNow = !s.caught && s.hasKey && s.hasWish && s.nodeId === s.dormNodeId;
+      if (escapedNow) {
+        stepEvents.push({ stepIndex: lastStep, type: 'win', text: `🏆 ${s.name} 溜回寢室獲勝！` });
         winnersThisTurn.push(s);
-        continue;
       }
+
+      studentReplayMoves.push({
+        id: s.id,
+        name: s.name,
+        color: s.color,
+        path: [...move.path],
+        speedCode: move.speed.code,
+        speedName: move.speed.name,
+        hasKey: s.hasKey,
+        hasWish: s.hasWish,
+        caught: s.caught,
+        visible: s.visible,
+        escaped: escapedNow,
+        events: stepEvents
+      });
+
+      if (escapedNow) continue;
 
       // Phase 1c: Roll for making noise (skip on Round 1 sub-turn 1; roll on sub-turn 2 and all subsequent rounds)
       const shouldRollNoiseNow = !(this.round === 1 && this.studentSubTurn === 1);
@@ -709,14 +776,16 @@ export class DormCurfewGame {
               s.lastNoiseRoll.heard = true;
               g.stats.noisesHeard += 1;
               const markerNodeId = spath[1]; // Official p.19: next to the guard along shortest route!
-              this.noiseTokens.push({
+              const tk = {
                 id: createId('noi', this.rng),
                 nodeId: markerNodeId,
                 guardId: g.id,
                 guardName: g.name,
                 sourceLabel: `${g.name}聽見聲響`,
                 round: this.round
-              });
+              };
+              this.noiseTokens.push(tk);
+              frameNoiseTokens.push({ id: tk.id, nodeId: tk.nodeId, guardId: tk.guardId, sourceLabel: tk.sourceLabel });
             }
           }
         }
@@ -728,14 +797,29 @@ export class DormCurfewGame {
     // Apply fake noise blessing tokens
     for (const fn of fakeNoises) {
       const g = this.guards.find((x) => x.id === fn.guardId) || this.guards[0];
-      this.noiseTokens.push({
+      const tk = {
         id: createId('noi', this.rng),
         nodeId: fn.nodeId,
         guardId: g.id,
         guardName: g.name,
         sourceLabel: `${g.name}聽見聲響`,
         round: this.round
-      });
+      };
+      this.noiseTokens.push(tk);
+      frameNoiseTokens.push({ id: tk.id, nodeId: tk.nodeId, guardId: tk.guardId, sourceLabel: tk.sourceLabel });
+    }
+
+    const studentFrame = {
+      type: 'student_turn',
+      round: this.round,
+      subTurn: this.round === 1 ? this.studentSubTurn : null,
+      label: this.round === 1 ? `第 1 回合 (${this.studentSubTurn}/2)・學生潛行` : `第 ${this.round} 回合・學生潛行`,
+      moves: studentReplayMoves,
+      noiseTokens: frameNoiseTokens,
+      winnerTeam: winnersThisTurn.length > 0 ? 'student' : null
+    };
+    if (this.matchReplay) {
+      this.matchReplay.frames.push(studentFrame);
     }
 
     this.addLog(`👣 學生公開移動卡（${speedSummaries.join('｜')}）`);
@@ -758,7 +842,10 @@ export class DormCurfewGame {
       return;
     }
 
-    if (this._checkGuardWin()) return;
+    if (this._checkGuardWin()) {
+      studentFrame.winnerTeam = 'guard';
+      return;
+    }
 
     // Round 1 double movement rule (official p.17)
     if (this.round === 1 && this.studentSubTurn === 1) {
@@ -1202,14 +1289,54 @@ export class DormCurfewGame {
     );
   }
 
+  _recordGuardMatchFrame({ includeHearing = true, winnerTeam = null } = {}) {
+    if (!this.matchReplay) return;
+    const guardsSnap = this.guards.map((g) => ({
+      id: g.id,
+      name: g.name,
+      avatar: g.avatar,
+      color: g.color,
+      path: g.turnPath && g.turnPath.length > 0 ? [...g.turnPath] : [g.nodeId],
+      events: g.turnEvents ? [...g.turnEvents] : [],
+      ranThisTurn: g.ranThisTurn,
+      listenRoll: includeHearing ? g.lastListenRoll : null,
+      heardTokens: includeHearing
+        ? this.noiseTokens
+            .filter((n) => n.guardId === g.id)
+            .map((n) => ({ id: n.id, nodeId: n.nodeId, sourceLabel: n.sourceLabel }))
+        : []
+    }));
+
+    this.matchReplay.frames.push({
+      type: 'guard_turn',
+      round: this.round,
+      label: `第 ${this.round} 回合・宿管巡邏`,
+      guards: guardsSnap,
+      studentSnapshots: this.getStudents().map((s) => ({
+        id: s.id,
+        nodeId: s.nodeId,
+        hasKey: s.hasKey,
+        hasWish: s.hasWish,
+        caught: s.caught,
+        visible: s.visible
+      })),
+      winnerTeam
+    });
+    return guardsSnap;
+  }
+
   _checkGuardWin() {
     if (this.guardCaptureScore >= this.guardCaptureTarget) {
+      const endedDuringGuardTurn = this.phase === 'guard_turn';
       for (const g of this.guards) {
         if (!g.finishedTurn && g.stepsUsed > 0) {
           if (g.ranThisTurn) g.stats.runTurns += 1;
           else g.stats.walkTurns += 1;
           g.finishedTurn = true;
         }
+      }
+      if (endedDuringGuardTurn) {
+        this._recordGuardMatchFrame({ includeHearing: false, winnerTeam: 'guard' });
       }
       this.phase = 'finished';
       this.winner = {
@@ -1284,22 +1411,14 @@ export class DormCurfewGame {
     this.addLog(`👂 階段 2d 巡邏聆聽：${listenSummaries.join('｜')}`, this.noiseTokens.length > 0 ? 'warn' : 'info');
 
     // Save end-of-round Guard Movement & Hearing Replay Snapshot for animated playback on every client!
+    const guardsSnap = this._recordGuardMatchFrame({
+      includeHearing: true,
+      winnerTeam: this.round >= MAX_ROUNDS ? 'guard' : null
+    });
     this.lastGuardReplay = {
       id: createId('rep', this.rng),
       round: this.round,
-      guards: this.guards.map((g) => ({
-        id: g.id,
-        name: g.name,
-        avatar: g.avatar,
-        color: g.color,
-        path: g.turnPath && g.turnPath.length > 0 ? [...g.turnPath] : [g.nodeId],
-        events: g.turnEvents ? [...g.turnEvents] : [],
-        ranThisTurn: g.ranThisTurn,
-        listenRoll: g.lastListenRoll,
-        heardTokens: this.noiseTokens
-          .filter((n) => n.guardId === g.id)
-          .map((n) => ({ id: n.id, nodeId: n.nodeId, sourceLabel: n.sourceLabel }))
-      }))
+      guards: guardsSnap || []
     };
 
     // Phase 3: Advance round marker
@@ -1328,6 +1447,7 @@ export class DormCurfewGame {
     this.noiseTokens = [];
     this.vanishedTokens = [];
     this.lastGuardReplay = null;
+    this.matchReplay = null;
     this.guardCaptureScore = 0;
     this.winner = null;
     for (const p of this.players.values()) {
@@ -1465,6 +1585,7 @@ export class DormCurfewGame {
       noiseTokens: this.noiseTokens,
       vanishedTokens: this.vanishedTokens,
       lastGuardReplay: this.lastGuardReplay,
+      matchReplay: isFinished ? this.matchReplay : null,
       logs: this.logs,
       winner: this.winner
     };

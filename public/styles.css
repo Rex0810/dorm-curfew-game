@@ -725,6 +725,58 @@ input[type="text"]:focus {
   white-space: nowrap;
 }
 
+/* Full-Match All-Player Replay Bar */
+.full-replay-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  width: min(460px, 94%);
+  background: rgba(10, 17, 34, 0.94);
+  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(251, 191, 36, 0.72);
+  border-radius: 16px;
+  padding: 9px 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.full-replay-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.full-replay-label {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fef08a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.full-replay-step {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.full-replay-scrubber {
+  width: 100%;
+  accent-color: #f59e0b;
+  cursor: pointer;
+  margin: 0;
+}
+.full-replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
 /* Lobby Patrol Mode Selector */
 .patrol-mode-selector {
   display: grid;

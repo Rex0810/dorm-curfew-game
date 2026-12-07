@@ -695,10 +695,11 @@ export class MapRenderer {
             points: pts,
             fill: 'none',
             stroke: tr.color || '#f59e0b',
-            'stroke-width': 10,
+            'stroke-width': tr.width ?? 10,
             'stroke-linecap': 'round',
             'stroke-linejoin': 'round',
-            opacity: 0.85
+            'stroke-dasharray': tr.dashed ? '12 8' : 'none',
+            opacity: tr.opacity ?? 0.85
           })
         );
       }
@@ -986,50 +987,102 @@ export class MapRenderer {
     // 7. Character Pieces (Students + Guards with Portraits & Facing Flashlight!)
     const pieceLayer = el('g');
 
-    // Students
-    const studentsByNode = new Map();
-    for (const s of state.students || []) {
-      if (!s.nodeId) continue;
-      if (!studentsByNode.has(s.nodeId)) studentsByNode.set(s.nodeId, []);
-      studentsByNode.get(s.nodeId).push(s);
-    }
+    // Students (supports smooth animated positions & live milestones during full-match replay!)
+    if (replayOverlay?.studentPos) {
+      const studentsList = state.students || [];
+      // Group overlapping exact positions slightly so multiple students on the same node stay readable
+      const posGroups = new Map();
+      for (const s of studentsList) {
+        const ov = replayOverlay.studentPos[s.id];
+        if (!ov) continue;
+        const key = `${Math.round(ov.x / 10)},${Math.round(ov.y / 10)}`;
+        if (!posGroups.has(key)) posGroups.set(key, []);
+        posGroups.get(key).push({ s, ov });
+      }
+      for (const list of posGroups.values()) {
+        list.forEach(({ s, ov }, idx) => {
+          const offsetX = list.length > 1 ? (idx - (list.length - 1) / 2) * 34 : 0;
+          const cx = ov.x + offsetX;
+          const cy = ov.y - 8;
+          const r = ov.escaped ? 30 : 25;
 
-    for (const [nid, list] of studentsByNode.entries()) {
-      const nd = NODE_BY_ID[nid];
-      if (!nd) continue;
-      list.forEach((s, idx) => {
-        const offsetX = list.length > 1 ? (idx - (list.length - 1) / 2) * 34 : 0;
-        const cx = nd.x + offsetX;
-        const cy = nd.y - 8;
-        const isSelf = s.id === state.selfId;
-        const r = isSelf ? 28 : 24;
+          if (ov.escaped) {
+            pieceLayer.appendChild(
+              el('circle', { cx, cy, r: r + 10, fill: 'rgba(16, 185, 129, 0.34)', stroke: '#34d399', 'stroke-width': 4.5 })
+            );
+          } else if (ov.visible || ov.caught) {
+            pieceLayer.appendChild(
+              el('circle', { cx, cy, r: r + 8, fill: 'rgba(244, 63, 94, 0.26)', stroke: '#f43f5e', 'stroke-width': 3.5 })
+            );
+          }
 
-        if (s.visible || s.caught) {
+          pieceLayer.appendChild(buildStudentAvatarGroup(cx, cy, r, s.color || '#38bdf8', s.avatarIndex || 0, ov.caught));
+
+          const badges = `${ov.hasKey ? '🔑' : ''}${ov.hasWish ? '★' : ''}${ov.escaped ? '🏆' : ov.caught ? '🚨' : ''}`;
+          const tagText = `${s.name}${badges ? ' ' + badges : ''}`;
+          const tagW = Math.max(66, tagText.length * 13 + 18);
           pieceLayer.appendChild(
-            el('circle', { cx, cy, r: r + 8, fill: 'rgba(244, 63, 94, 0.26)', stroke: '#f43f5e', 'stroke-width': 3.5 })
+            el('rect', {
+              x: cx - tagW / 2,
+              y: cy - r - 28,
+              width: tagW,
+              height: 23,
+              rx: 7,
+              fill: ov.escaped ? '#065f46' : ov.caught || ov.visible ? '#9f1239' : 'rgba(7,12,24,0.92)',
+              stroke: ov.escaped ? '#34d399' : s.color,
+              'stroke-width': ov.escaped ? 2.5 : 1.8
+            })
           );
-        }
+          pieceLayer.appendChild(
+            el('text', { x: cx, y: cy - r - 11, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': 14, 'font-weight': 900 }, tagText)
+          );
+        });
+      }
+    } else {
+      const studentsByNode = new Map();
+      for (const s of state.students || []) {
+        if (!s.nodeId) continue;
+        if (!studentsByNode.has(s.nodeId)) studentsByNode.set(s.nodeId, []);
+        studentsByNode.get(s.nodeId).push(s);
+      }
 
-        pieceLayer.appendChild(buildStudentAvatarGroup(cx, cy, r, s.color || '#38bdf8', s.avatarIndex || 0, s.caught));
+      for (const [nid, list] of studentsByNode.entries()) {
+        const nd = NODE_BY_ID[nid];
+        if (!nd) continue;
+        list.forEach((s, idx) => {
+          const offsetX = list.length > 1 ? (idx - (list.length - 1) / 2) * 34 : 0;
+          const cx = nd.x + offsetX;
+          const cy = nd.y - 8;
+          const isSelf = s.id === state.selfId;
+          const r = isSelf ? 28 : 24;
 
-        const tagText = `${s.name}${s.caught ? '🚨回房' : s.visible ? '❗' : isSelf ? '(你)' : ''}`;
-        const tagW = Math.max(60, tagText.length * 13 + 16);
-        pieceLayer.appendChild(
-          el('rect', {
-            x: cx - tagW / 2,
-            y: cy - r - 28,
-            width: tagW,
-            height: 23,
-            rx: 7,
-            fill: s.caught || s.visible ? '#9f1239' : 'rgba(7,12,24,0.92)',
-            stroke: isSelf ? '#ffffff' : s.color,
-            'stroke-width': 1.8
-          })
-        );
-        pieceLayer.appendChild(
-          el('text', { x: cx, y: cy - r - 11, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': 14, 'font-weight': 900 }, tagText)
-        );
-      });
+          if (s.visible || s.caught) {
+            pieceLayer.appendChild(
+              el('circle', { cx, cy, r: r + 8, fill: 'rgba(244, 63, 94, 0.26)', stroke: '#f43f5e', 'stroke-width': 3.5 })
+            );
+          }
+
+          pieceLayer.appendChild(buildStudentAvatarGroup(cx, cy, r, s.color || '#38bdf8', s.avatarIndex || 0, s.caught));
+
+          const tagText = `${s.name}${s.caught ? '🚨回房' : s.visible ? '❗' : isSelf ? '(你)' : ''}`;
+          const tagW = Math.max(60, tagText.length * 13 + 16);
+          pieceLayer.appendChild(
+            el('rect', {
+              x: cx - tagW / 2,
+              y: cy - r - 28,
+              width: tagW,
+              height: 23,
+              rx: 7,
+              fill: s.caught || s.visible ? '#9f1239' : 'rgba(7,12,24,0.92)',
+              stroke: isSelf ? '#ffffff' : s.color,
+              'stroke-width': 1.8
+            })
+          );
+          pieceLayer.appendChild(
+            el('text', { x: cx, y: cy - r - 11, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': 14, 'font-weight': 900 }, tagText)
+          );
+        });
+      }
     }
 
     // Guards (supports exact interpolated (x, y, angle) during animated replay!)
@@ -1137,24 +1190,37 @@ export class MapRenderer {
       pieceLayer.appendChild(guardGroup);
     });
 
-    // Floating Replay Event Banner on Map (e.g. 🚨 抓獲小明!)
-    if (replayOverlay?.eventBanner) {
-      const eb = replayOverlay.eventBanner;
-      const bw = Math.max(160, eb.text.length * 17 + 28);
+    // Floating Replay Event Banners on Map (supports single or multiple simultaneous events!)
+    const banners = replayOverlay?.eventBanners?.length
+      ? replayOverlay.eventBanners
+      : replayOverlay?.eventBanner
+        ? [replayOverlay.eventBanner]
+        : [];
+    for (const eb of banners) {
+      const bw = Math.max(160, eb.text.length * 16.5 + 28);
+      const fillBg =
+        eb.type === 'win'
+          ? '#065f46'
+          : eb.type === 'key' || eb.type === 'wish'
+            ? '#312e81'
+            : eb.type === 'captured'
+              ? '#9f1239'
+              : '#92400e';
+      const strokeCol = eb.type === 'win' ? '#6ee7b7' : eb.type === 'key' || eb.type === 'wish' ? '#a5b4fc' : '#fef08a';
       pieceLayer.appendChild(
         el('rect', {
           x: eb.x - bw / 2,
-          y: eb.y + 44,
+          y: eb.y + 42,
           width: bw,
           height: 34,
           rx: 10,
-          fill: eb.type === 'captured' ? '#9f1239' : '#92400e',
-          stroke: '#fef08a',
+          fill: fillBg,
+          stroke: strokeCol,
           'stroke-width': 2.5
         })
       );
       pieceLayer.appendChild(
-        el('text', { x: eb.x, y: eb.y + 66, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': 17, 'font-weight': 900 }, eb.text)
+        el('text', { x: eb.x, y: eb.y + 64, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': 16.5, 'font-weight': 900 }, eb.text)
       );
     }
 

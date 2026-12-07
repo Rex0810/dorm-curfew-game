@@ -257,4 +257,18 @@ test('Game over exposes chief and warden performance stats regardless of which t
     assert.ok(g.stats && typeof g.stats.captures === 'number');
     assert.equal(g.controllerName, '單人宿管');
   }
+
+  // Verify full-match all-player replay is hidden mid-game and exposed at game over with student & guard frames
+  assert.equal(midState.matchReplay, null, 'matchReplay must stay hidden during active game');
+  assert.ok(finGuardState.matchReplay, 'matchReplay exposed on guard win');
+  assert.ok(finGuardState.matchReplay.frames.some((f) => f.type === 'guard_turn'));
+
+  assert.ok(finStudentState.matchReplay, 'matchReplay exposed on student win');
+  assert.equal(finStudentState.matchReplay.initialStudents.length, 1);
+  assert.equal(finStudentState.matchReplay.initialGuards.length, 2);
+  const lastStudentFrame = finStudentState.matchReplay.frames[finStudentState.matchReplay.frames.length - 1];
+  assert.equal(lastStudentFrame.type, 'student_turn');
+  assert.equal(lastStudentFrame.winnerTeam, 'student');
+  assert.equal(lastStudentFrame.moves[0].escaped, true);
+  assert.ok(lastStudentFrame.moves[0].events.some((e) => e.type === 'win'));
 });

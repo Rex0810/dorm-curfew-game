@@ -147,6 +147,23 @@
           <button id="btn-skip-replay" class="btn btn-ghost btn-xs">跳過 ⏭</button>
         </div>
 
+        <!-- Full-Match All-Player Replay Controller (Post-Game) -->
+        <div id="full-replay-bar" class="full-replay-bar hidden">
+          <div class="full-replay-top">
+            <span id="full-replay-label" class="full-replay-label">🎬 全場回放</span>
+            <span id="full-replay-step" class="full-replay-step">0/0</span>
+            <button id="btn-fr-close" class="btn btn-ghost btn-xs">✕ 結束</button>
+          </div>
+          <input id="full-replay-scrubber" class="full-replay-scrubber" type="range" min="0" max="0" value="0" />
+          <div class="full-replay-controls">
+            <button id="btn-fr-prev" class="btn btn-outline btn-xs" title="上一步">⏮</button>
+            <button id="btn-fr-toggle" class="btn btn-amber btn-xs">⏸ 暫停</button>
+            <button id="btn-fr-next" class="btn btn-outline btn-xs" title="下一步">⏭</button>
+            <button id="btn-fr-speed" class="btn btn-outline btn-xs">⚡ 1x</button>
+            <button id="btn-fr-trails" class="btn btn-outline btn-xs">🗺️ 累積軌跡:開</button>
+          </div>
+        </div>
+
         <!-- Floating Guard Patrol Route Reference Card (Official Path Cards Mode) -->
         <aside id="guard-route-panel" class="guard-route-panel hidden"></aside>
 
@@ -218,6 +235,7 @@
           <p id="gameover-reason" class="gameover-reason"></p>
           <div id="gameover-summary" class="gameover-summary"></div>
           <div class="modal-actions">
+            <button id="btn-full-replay" class="btn btn-amber">🎬 全場全員軌跡回放（看大家怎麼走）</button>
             <button id="btn-inspect-map" class="btn btn-secondary">🗺️ 查看最終全圖位置</button>
             <button id="btn-back-lobby" class="btn btn-primary hidden">🔄 回到大廳再玩一局</button>
           </div>

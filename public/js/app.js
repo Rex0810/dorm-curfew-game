@@ -37,7 +37,14 @@ const client = {
   // Replay animation state
   lastPlayedReplayId: null,
   replayCancelFn: null,
-  replayOverlay: null
+  replayOverlay: null,
+  fullReplay: {
+    active: false,
+    playing: false,
+    frameIdx: 0,
+    speed: 1,
+    showAllTrails: true
+  }
 };
 
 const renderer = new MapRenderer($('map-svg-wrapper'), {
@@ -317,11 +324,11 @@ function handleStateUpdate(nextState) {
 
   renderGame();
 
-  // Trigger smooth Guard Movement & Hearing Wave Replay Animation at the end of every Guard turn!
+  // Trigger smooth Guard Movement & Hearing Wave Replay Animation at the end of every Guard turn (mid-game only; post-game uses Full-Match Replay!)
   if (
     nextState.lastGuardReplay &&
     nextState.lastGuardReplay.id !== client.lastPlayedReplayId &&
-    (nextState.phase === 'student_turn' || nextState.phase === 'finished')
+    nextState.phase === 'student_turn'
   ) {
     client.lastPlayedReplayId = nextState.lastGuardReplay.id;
     playGuardReplay(nextState.lastGuardReplay);
@@ -329,7 +336,7 @@ function handleStateUpdate(nextState) {
 }
 
 // ========================
-// Animated Guard Turn & Hearing Wave Replay
+// Animated Guard Turn & Full-Match All-Player Replay
 // ========================
 function stopReplayAnimation() {
   if (client.replayCancelFn) {
@@ -337,7 +344,10 @@ function stopReplayAnimation() {
     client.replayCancelFn = null;
   }
   client.replayOverlay = null;
+  client.fullReplay.active = false;
+  client.fullReplay.playing = false;
   $('replay-banner').classList.add('hidden');
+  $('full-replay-bar').classList.add('hidden');
 }
 
 function playGuardReplay(replay) {
@@ -501,6 +511,457 @@ function playGuardReplay(replay) {
 }
 
 // ========================
+// Post-Game Full-Match All-Player Replay (Students + Guards)
+// ========================
+function buildCumulativeReplayState(matchReplay, uptoFrameCount) {
+  const studentPos = {};
+  const studentTrails = {};
+  for (const st of matchReplay.initialStudents || []) {
+    const nd = NODE_BY_ID[st.dormNodeId];
+    if (!nd) continue;
+    studentPos[st.id] = {
+      x: nd.x,
+      y: nd.y,
+      nodeId: st.dormNodeId,
+      hasKey: false,
+      hasWish: false,
+      caught: false,
+      visible: false,
+      escaped: false
+    };
+    studentTrails[st.id] = { color: st.color, points: [{ x: nd.x, y: nd.y }] };
+  }
+
+  const guardPos = {};
+  const guardTrails = {};
+  for (const g of matchReplay.initialGuards || []) {
+    const nd = NODE_BY_ID[g.nodeId];
+    if (!nd) continue;
+    guardPos[g.id] = {
+      x: nd.x,
+      y: nd.y,
+      angle: typeof g.facingAngle === 'number' ? g.facingAngle : 90,
+      nodeId: g.nodeId
+    };
+    guardTrails[g.id] = { color: g.color, points: [{ x: nd.x, y: nd.y }] };
+  }
+
+  let revealedNoiseTokens = [];
+  const frames = matchReplay.frames || [];
+  const limit = Math.max(0, Math.min(uptoFrameCount, frames.length));
+
+  for (let fi = 0; fi < limit; fi++) {
+    const fr = frames[fi];
+    if (fr.type === 'student_turn') {
+      for (const mv of fr.moves || []) {
+        const path = mv.path || [];
+        for (let i = 1; i < path.length; i++) {
+          const nd = NODE_BY_ID[path[i]];
+          if (nd && studentTrails[mv.id]) {
+            studentTrails[mv.id].points.push({ x: nd.x, y: nd.y });
+          }
+        }
+        const endId = path[path.length - 1];
+        const endNd = NODE_BY_ID[endId];
+        if (endNd && studentPos[mv.id]) {
+          studentPos[mv.id] = {
+            x: endNd.x,
+            y: endNd.y,
+            nodeId: endId,
+            hasKey: mv.hasKey,
+            hasWish: mv.hasWish,
+            caught: mv.caught,
+            visible: mv.visible,
+            escaped: mv.escaped
+          };
+        }
+      }
+      revealedNoiseTokens = [...(fr.noiseTokens || [])];
+    } else if (fr.type === 'guard_turn') {
+      const nextNoise = [];
+      for (const g of fr.guards || []) {
+        const path = g.path || [];
+        let lastAngle = guardPos[g.id]?.angle ?? 90;
+        for (let i = 1; i < path.length; i++) {
+          const a = NODE_BY_ID[path[i - 1]];
+          const b = NODE_BY_ID[path[i]];
+          if (a && b) {
+            lastAngle = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
+            if (guardTrails[g.id]) guardTrails[g.id].points.push({ x: b.x, y: b.y });
+          }
+        }
+        const endId = path[path.length - 1];
+        const endNd = NODE_BY_ID[endId];
+        if (endNd && guardPos[g.id]) {
+          guardPos[g.id] = { x: endNd.x, y: endNd.y, angle: lastAngle, nodeId: endId };
+        }
+        for (const tk of g.heardTokens || []) nextNoise.push(tk);
+      }
+      for (const snap of fr.studentSnapshots || []) {
+        if (studentPos[snap.id]) {
+          studentPos[snap.id].hasKey = snap.hasKey;
+          studentPos[snap.id].hasWish = snap.hasWish;
+          studentPos[snap.id].caught = snap.caught;
+          studentPos[snap.id].visible = snap.visible;
+        }
+      }
+      revealedNoiseTokens = nextNoise;
+    }
+  }
+
+  return { studentPos, studentTrails, guardPos, guardTrails, revealedNoiseTokens };
+}
+
+function buildTrailsOverlayList(base, activeTrails = []) {
+  const list = [];
+  if (client.fullReplay.showAllTrails) {
+    for (const tr of Object.values(base.studentTrails)) {
+      if (tr.points.length >= 2) {
+        list.push({ color: tr.color, points: [...tr.points], width: 6, opacity: 0.36, dashed: true });
+      }
+    }
+    for (const tr of Object.values(base.guardTrails)) {
+      if (tr.points.length >= 2) {
+        list.push({ color: tr.color, points: [...tr.points], width: 7, opacity: 0.34, dashed: false });
+      }
+    }
+  }
+  for (const tr of activeTrails) {
+    if (tr.points.length >= 2) {
+      list.push({ ...tr, points: [...tr.points] });
+    }
+  }
+  return list;
+}
+
+function updateFullReplayUi(labelText = null) {
+  const mr = client.state?.matchReplay;
+  const total = mr?.frames?.length || 0;
+  const fr = client.fullReplay;
+  $('full-replay-bar').classList.toggle('hidden', !fr.active);
+  if (!fr.active) return;
+
+  const scrub = $('full-replay-scrubber');
+  scrub.max = String(total);
+  scrub.value = String(fr.frameIdx);
+  $('full-replay-step').textContent = `${fr.frameIdx}/${total}`;
+  $('btn-fr-toggle').textContent = fr.playing ? '⏸ 暫停' : '▶ 播放';
+  $('btn-fr-speed').textContent = `⚡ ${fr.speed}x`;
+  $('btn-fr-trails').textContent = fr.showAllTrails ? '🗺️ 累積軌跡:開' : '🗺️ 僅當回軌跡';
+  if (labelText !== null) {
+    $('full-replay-label').textContent = labelText;
+  }
+}
+
+function renderFullReplayStaticAt(frameCount) {
+  const mr = client.state?.matchReplay;
+  if (!mr) return;
+  const frames = mr.frames || [];
+  const clamped = Math.max(0, Math.min(frameCount, frames.length));
+  client.fullReplay.frameIdx = clamped;
+
+  const base = buildCumulativeReplayState(mr, clamped);
+  const label =
+    clamped === 0
+      ? '🎬 開局初始站位（準備開始）'
+      : clamped === frames.length
+        ? `🏆 回放結尾：${client.state.winner?.reason || frames[clamped - 1].label}`
+        : `🎬 ${frames[clamped - 1].label}`;
+
+  client.replayOverlay = {
+    studentPos: base.studentPos,
+    guardPos: base.guardPos,
+    trails: buildTrailsOverlayList(base),
+    revealedNoiseTokens: base.revealedNoiseTokens
+  };
+  updateFullReplayUi(label);
+
+  const selfStudent = client.state.students?.find((st) => st.id === client.state.selfId);
+  renderer.render(client.state, computeMapInteraction(client.state, selfStudent), client.replayOverlay);
+}
+
+function cancelCurrentFullReplayStep() {
+  if (client.replayCancelFn) {
+    client.replayCancelFn();
+    client.replayCancelFn = null;
+  }
+}
+
+function playFullReplayFrom(startFrameIdx) {
+  const mr = client.state?.matchReplay;
+  if (!mr || !mr.frames?.length) return;
+
+  cancelCurrentFullReplayStep();
+  client.fullReplay.active = true;
+  client.fullReplay.playing = true;
+
+  let cancelled = false;
+  let rafId = null;
+  const timers = [];
+
+  client.replayCancelFn = () => {
+    cancelled = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    for (const t of timers) clearTimeout(t);
+  };
+
+  const sleep = (ms) =>
+    new Promise((resolve) => {
+      const id = setTimeout(() => resolve(), Math.max(40, Math.round(ms / client.fullReplay.speed)));
+      timers.push(id);
+    });
+
+  const animateFrame = (baseDurationMs, onProgress) =>
+    new Promise((resolve) => {
+      const durationMs = Math.max(60, Math.round(baseDurationMs / client.fullReplay.speed));
+      const start = performance.now();
+      const tick = (now) => {
+        if (cancelled) return resolve();
+        const t = Math.min(1, (now - start) / durationMs);
+        onProgress(t);
+        if (t < 1) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          resolve();
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+    });
+
+  const run = async () => {
+    const frames = mr.frames;
+    const fromIdx = startFrameIdx >= frames.length ? 0 : Math.max(0, startFrameIdx);
+
+    for (let fi = fromIdx; fi < frames.length; fi++) {
+      if (cancelled || !client.fullReplay.active || !client.fullReplay.playing) return;
+      const frame = frames[fi];
+      const base = buildCumulativeReplayState(mr, fi);
+      client.fullReplay.frameIdx = fi + 1;
+      updateFullReplayUi(`🎬 ${frame.label}`);
+
+      const redraw = (extra = {}) => {
+        if (cancelled || !client.state) return;
+        client.replayOverlay = {
+          studentPos: { ...base.studentPos },
+          guardPos: { ...base.guardPos },
+          trails: buildTrailsOverlayList(base, extra.activeTrails || []),
+          revealedNoiseTokens: extra.revealedNoiseTokens ?? base.revealedNoiseTokens,
+          activeGuardId: extra.activeGuardId || null,
+          hearingPulse: extra.hearingPulse || null,
+          eventBanners: extra.eventBanners || []
+        };
+        const selfStudent = client.state.students?.find((st) => st.id === client.state.selfId);
+        renderer.render(client.state, computeMapInteraction(client.state, selfStudent), client.replayOverlay);
+      };
+
+      if (frame.type === 'student_turn') {
+        const moves = frame.moves || [];
+        const maxSteps = Math.max(0, ...moves.map((m) => (m.path?.length || 1) - 1));
+        const activeTrails = moves.map((m) => {
+          const p0 = NODE_BY_ID[m.path?.[0]];
+          return { id: m.id, color: m.color, points: p0 ? [{ x: p0.x, y: p0.y }] : [], width: 9, opacity: 0.92 };
+        });
+
+        redraw({ activeTrails, revealedNoiseTokens: [] });
+
+        for (let step = 0; step < maxSteps; step++) {
+          if (cancelled) return;
+          const movingAny = moves.some((m) => step < (m.path?.length || 1) - 1);
+          if (movingAny) sfx.step();
+
+          await animateFrame(360, (t) => {
+            const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+            moves.forEach((m, idx) => {
+              const p = m.path || [];
+              if (step < p.length - 1) {
+                const a = NODE_BY_ID[p[step]];
+                const b = NODE_BY_ID[p[step + 1]];
+                if (a && b) {
+                  const x = a.x + (b.x - a.x) * ease;
+                  const y = a.y + (b.y - a.y) * ease;
+                  base.studentPos[m.id] = {
+                    ...base.studentPos[m.id],
+                    x,
+                    y,
+                    nodeId: t >= 0.5 ? b.id : a.id
+                  };
+                  activeTrails[idx].points[step + 1] = { x, y };
+                }
+              }
+            });
+            redraw({ activeTrails, revealedNoiseTokens: [] });
+          });
+
+          // Show events triggered on this exact step (e.g., mid-path guard bump)
+          const stepBanners = [];
+          for (const m of moves) {
+            for (const ev of m.events || []) {
+              if (ev.stepIndex === step + 1 && step + 1 < (m.path?.length || 1) - 1) {
+                const nd = NODE_BY_ID[m.path[ev.stepIndex]];
+                if (nd) stepBanners.push({ x: nd.x, y: nd.y, text: ev.text, type: ev.type });
+              }
+            }
+          }
+          if (stepBanners.length > 0 && !cancelled) {
+            sfx.alert();
+            redraw({ activeTrails, revealedNoiseTokens: [], eventBanners: stepBanners });
+            await sleep(500);
+          }
+        }
+
+        if (cancelled) return;
+
+        // End of student turn: apply final flags (key/wish/caught/escaped) & show milestone banners + noise tokens!
+        const endBanners = [];
+        let hasWinBanner = false;
+        let hasAlertBanner = false;
+        for (const m of moves) {
+          const endId = m.path?.[m.path.length - 1];
+          const endNd = NODE_BY_ID[endId];
+          if (endNd && base.studentPos[m.id]) {
+            base.studentPos[m.id] = {
+              x: endNd.x,
+              y: endNd.y,
+              nodeId: endId,
+              hasKey: m.hasKey,
+              hasWish: m.hasWish,
+              caught: m.caught,
+              visible: m.visible,
+              escaped: m.escaped
+            };
+          }
+          for (const ev of m.events || []) {
+            if (ev.stepIndex === (m.path?.length || 1) - 1) {
+              const nd = NODE_BY_ID[endId];
+              if (nd) {
+                endBanners.push({ x: nd.x, y: nd.y, text: ev.text, type: ev.type });
+                if (ev.type === 'win') hasWinBanner = true;
+                else if (ev.type === 'captured' || ev.type === 'spotted') hasAlertBanner = true;
+              }
+            }
+          }
+        }
+        if (hasWinBanner) sfx.win();
+        else if (hasAlertBanner) sfx.alert();
+        else if (frame.noiseTokens?.length) sfx.noise();
+
+        redraw({
+          activeTrails,
+          revealedNoiseTokens: frame.noiseTokens || [],
+          eventBanners: endBanners
+        });
+        await sleep(endBanners.length > 0 ? 900 : 420);
+      } else if (frame.type === 'guard_turn') {
+        const activeTrails = [];
+        const revealedNoise = [];
+        for (const g of frame.guards || []) {
+          if (cancelled) return;
+          const p0 = NODE_BY_ID[g.path?.[0]];
+          const tr = { color: g.color, points: p0 ? [{ x: p0.x, y: p0.y }] : [], width: 10, opacity: 0.92 };
+          activeTrails.push(tr);
+
+          updateFullReplayUi(`🎬 ${frame.label}：${g.name} 移動中…`);
+          redraw({ activeTrails, activeGuardId: g.id, revealedNoiseTokens: revealedNoise });
+
+          for (let i = 0; i < (g.path?.length || 1) - 1; i++) {
+            if (cancelled) return;
+            const a = NODE_BY_ID[g.path[i]];
+            const b = NODE_BY_ID[g.path[i + 1]];
+            if (!a || !b) continue;
+            const angle = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
+            sfx.step();
+            await animateFrame(300, (t) => {
+              const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+              const x = a.x + (b.x - a.x) * ease;
+              const y = a.y + (b.y - a.y) * ease;
+              base.guardPos[g.id] = { x, y, angle, nodeId: t >= 0.5 ? b.id : a.id };
+              tr.points[i + 1] = { x, y };
+              redraw({ activeTrails, activeGuardId: g.id, revealedNoiseTokens: revealedNoise });
+            });
+
+            const stepEv = (g.events || []).find((ev) => ev.stepIndex === i + 1);
+            if (stepEv && !cancelled) {
+              sfx.alert();
+              redraw({
+                activeTrails,
+                activeGuardId: g.id,
+                revealedNoiseTokens: revealedNoise,
+                eventBanners: [{ x: b.x, y: b.y, text: stepEv.text, type: stepEv.type }]
+              });
+              await sleep(540);
+            }
+          }
+
+          if (cancelled) return;
+          const endPos = base.guardPos[g.id];
+          if (!g.ranThisTurn && g.listenRoll && endPos) {
+            const heardCount = (g.heardTokens || []).length;
+            const label =
+              heardCount > 0
+                ? `👂 聆聽骰 ${g.listenRoll.total} 格 → 聽到 ${heardCount} 聲！`
+                : `👂 聆聽骰 ${g.listenRoll.total} 格（無聲）`;
+            let tokensAdded = false;
+            await animateFrame(700, (t) => {
+              if (t >= 0.4 && !tokensAdded && heardCount > 0) {
+                tokensAdded = true;
+                for (const tk of g.heardTokens) revealedNoise.push(tk);
+                sfx.noise();
+              }
+              redraw({
+                activeTrails,
+                activeGuardId: g.id,
+                revealedNoiseTokens: revealedNoise,
+                hearingPulse: {
+                  x: endPos.x,
+                  y: endPos.y,
+                  radius: 40 + t * 220,
+                  progress: t,
+                  label,
+                  heardCount
+                }
+              });
+            });
+          }
+        }
+        // Apply updated student snapshots after guard turn
+        for (const snap of frame.studentSnapshots || []) {
+          if (base.studentPos[snap.id]) {
+            base.studentPos[snap.id].hasKey = snap.hasKey;
+            base.studentPos[snap.id].hasWish = snap.hasWish;
+            base.studentPos[snap.id].caught = snap.caught;
+            base.studentPos[snap.id].visible = snap.visible;
+          }
+        }
+        redraw({ activeTrails, revealedNoiseTokens: revealedNoise });
+        await sleep(280);
+      }
+    }
+
+    if (!cancelled) {
+      client.fullReplay.playing = false;
+      renderFullReplayStaticAt(frames.length);
+    }
+  };
+
+  run();
+}
+
+function startFullMatchReplay() {
+  const mr = client.state?.matchReplay;
+  if (!mr || !mr.frames?.length) {
+    showToast('目前沒有可播放的全場回放紀錄', 'info');
+    return;
+  }
+  stopReplayAnimation();
+  client.dismissedGameOver = true;
+  $('gameover-modal').classList.add('hidden');
+  renderer.resetZoom();
+  client.fullReplay.active = true;
+  client.fullReplay.frameIdx = 0;
+  playFullReplayFrom(0);
+}
+
+// ========================
 // Lobby Rendering
 // ========================
 function renderLobby() {
@@ -652,7 +1113,9 @@ function renderGame() {
 
   renderStatusBanner(s, selfStudent);
 
-  $('btn-replay-guard').classList.toggle('hidden', !s.lastGuardReplay);
+  const hasAnyReplay = (s.phase === 'finished' && s.matchReplay?.frames?.length > 0) || Boolean(s.lastGuardReplay);
+  $('btn-replay-guard').classList.toggle('hidden', !hasAnyReplay);
+  $('btn-replay-guard').title = s.phase === 'finished' ? '全場全員軌跡回放' : '重播上輪宿管巡邏';
 
   const interaction = computeMapInteraction(s, selfStudent);
   renderer.render(s, interaction, client.replayOverlay);
@@ -980,11 +1443,14 @@ function renderActionDock(s, selfStudent) {
         <div class="dock-info">🏆 遊戲結束：${escapeHtml(s.winner?.reason || '')}</div>
       </div>
       <div class="dock-actions">
+        ${s.matchReplay?.frames?.length ? '<button id="dock-full-replay" class="btn btn-amber btn-grow">🎬 全場回放</button>' : ''}
         <button id="dock-show-result" class="btn btn-secondary btn-grow">查看結算</button>
         ${s.hostPlayerId === s.selfId ? '<button id="dock-reset-lobby" class="btn btn-primary btn-grow">回到大廳再玩一局</button>' : ''}
       </div>
     `;
+    $('dock-full-replay')?.addEventListener('click', () => startFullMatchReplay());
     $('dock-show-result')?.addEventListener('click', () => {
+      stopReplayAnimation();
       client.dismissedGameOver = false;
       renderGame();
     });
@@ -1469,8 +1935,59 @@ $('btn-skip-replay').addEventListener('click', () => {
   renderGame();
 });
 $('btn-replay-guard').addEventListener('click', () => {
-  if (client.state?.lastGuardReplay) {
+  if (client.state?.phase === 'finished' && client.state?.matchReplay?.frames?.length) {
+    startFullMatchReplay();
+  } else if (client.state?.lastGuardReplay) {
     playGuardReplay(client.state.lastGuardReplay);
+  }
+});
+
+// Full-Match All-Player Replay Controls
+$('btn-full-replay').addEventListener('click', () => startFullMatchReplay());
+$('btn-fr-close').addEventListener('click', () => {
+  stopReplayAnimation();
+  renderGame();
+});
+$('btn-fr-toggle').addEventListener('click', () => {
+  const mr = client.state?.matchReplay;
+  if (!mr) return;
+  if (client.fullReplay.playing) {
+    cancelCurrentFullReplayStep();
+    client.fullReplay.playing = false;
+    renderFullReplayStaticAt(client.fullReplay.frameIdx);
+  } else {
+    const startIdx = client.fullReplay.frameIdx >= mr.frames.length ? 0 : client.fullReplay.frameIdx;
+    playFullReplayFrom(startIdx);
+  }
+});
+$('btn-fr-prev').addEventListener('click', () => {
+  cancelCurrentFullReplayStep();
+  client.fullReplay.playing = false;
+  renderFullReplayStaticAt(Math.max(0, client.fullReplay.frameIdx - 1));
+});
+$('btn-fr-next').addEventListener('click', () => {
+  const total = client.state?.matchReplay?.frames?.length || 0;
+  cancelCurrentFullReplayStep();
+  client.fullReplay.playing = false;
+  renderFullReplayStaticAt(Math.min(total, client.fullReplay.frameIdx + 1));
+});
+$('full-replay-scrubber').addEventListener('input', (e) => {
+  cancelCurrentFullReplayStep();
+  client.fullReplay.playing = false;
+  renderFullReplayStaticAt(Number(e.target.value));
+});
+$('btn-fr-speed').addEventListener('click', () => {
+  const order = [1, 2, 3];
+  const next = order[(order.indexOf(client.fullReplay.speed) + 1) % order.length];
+  client.fullReplay.speed = next;
+  updateFullReplayUi();
+});
+$('btn-fr-trails').addEventListener('click', () => {
+  client.fullReplay.showAllTrails = !client.fullReplay.showAllTrails;
+  if (!client.fullReplay.playing) {
+    renderFullReplayStaticAt(client.fullReplay.frameIdx);
+  } else {
+    updateFullReplayUi();
   }
 });
 
