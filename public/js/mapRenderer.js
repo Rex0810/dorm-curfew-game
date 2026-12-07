@@ -505,13 +505,14 @@ export class MapRenderer {
     }
     this.svg.appendChild(edgeLayer);
 
-    // 4. Active Guard Patrol Route Rails (Official Path Cards Mode) + Planned Student Path + Replay Trail
+    // 4. Active Guard Patrol Route Rails (Official Path Cards Mode) + Preview Route + Planned Student Path + Replay Trail
     const pathLayer = el('g');
 
     if (state.guardPatrolMode === 'path_cards' && !replayOverlay) {
-      for (const g of state.guards || []) {
-        if (!g.activeRouteNodes || g.activeRouteNodes.length < 2) continue;
-        const pts = g.activeRouteNodes
+      // Optional preview route when guard is hovering/inspecting a path card
+      if (interaction?.previewRoute && interaction.previewRoute.nodes?.length >= 2) {
+        const pr = interaction.previewRoute;
+        const pts = pr.nodes
           .map((nid) => NODE_BY_ID[nid])
           .filter(Boolean)
           .map((n) => `${n.x},${n.y}`)
@@ -520,19 +521,121 @@ export class MapRenderer {
           el('polyline', {
             points: pts,
             fill: 'none',
-            stroke: g.activeRouteColor || g.color,
-            'stroke-width': 9,
+            stroke: pr.color || '#fbbf24',
+            'stroke-width': 13,
             'stroke-linecap': 'round',
             'stroke-linejoin': 'round',
-            'stroke-dasharray': '15 9',
-            opacity: g.chaseUnlocked ? 0.45 : 0.85
+            opacity: 0.9
           })
         );
+        for (let i = 0; i < pr.nodes.length - 1; i++) {
+          const a = NODE_BY_ID[pr.nodes[i]];
+          const b = NODE_BY_ID[pr.nodes[i + 1]];
+          if (!a || !b) continue;
+          const mx = (a.x + b.x) / 2;
+          const my = (a.y + b.y) / 2;
+          const ang = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+          pathLayer.appendChild(
+            el('polygon', {
+              points: '10,0 -7,-7 -7,7',
+              fill: '#ffffff',
+              stroke: pr.color || '#fbbf24',
+              'stroke-width': 1.8,
+              transform: `translate(${mx},${my}) rotate(${ang})`
+            })
+          );
+        }
+      }
 
-        // Hexagon Destination Marker (⬡) at the end of the route!
+      for (const g of state.guards || []) {
+        if (!g.activeRouteNodes || g.activeRouteNodes.length < 2) continue;
+        const routeColor = g.activeRouteColor || g.color;
+        const isFocusedGuard = g.id === activeGuardId || state.selfTeam !== 'guard';
+        const currIdx = g.activeRouteNodes.indexOf(g.nodeId);
+
+        // Visited portion (faded)
+        if (currIdx > 0) {
+          const visitedPts = g.activeRouteNodes
+            .slice(0, currIdx + 1)
+            .map((nid) => NODE_BY_ID[nid])
+            .filter(Boolean)
+            .map((n) => `${n.x},${n.y}`)
+            .join(' ');
+          pathLayer.appendChild(
+            el('polyline', {
+              points: visitedPts,
+              fill: 'none',
+              stroke: routeColor,
+              'stroke-width': 6,
+              'stroke-dasharray': '8 8',
+              opacity: 0.35
+            })
+          );
+        }
+
+        // Remaining route ahead (bright glowing rail + directional chevrons!)
+        const remainStart = currIdx >= 0 ? currIdx : 0;
+        const remainNodes = g.activeRouteNodes.slice(remainStart);
+        if (remainNodes.length >= 2) {
+          const remainPts = remainNodes
+            .map((nid) => NODE_BY_ID[nid])
+            .filter(Boolean)
+            .map((n) => `${n.x},${n.y}`)
+            .join(' ');
+
+          // Outer glow
+          pathLayer.appendChild(
+            el('polyline', {
+              points: remainPts,
+              fill: 'none',
+              stroke: routeColor,
+              'stroke-width': isFocusedGuard ? 16 : 10,
+              'stroke-linecap': 'round',
+              'stroke-linejoin': 'round',
+              opacity: g.chaseUnlocked ? 0.16 : isFocusedGuard ? 0.32 : 0.18
+            })
+          );
+          // Core dashed rail
+          pathLayer.appendChild(
+            el('polyline', {
+              points: remainPts,
+              fill: 'none',
+              stroke: routeColor,
+              'stroke-width': isFocusedGuard ? 9 : 6,
+              'stroke-linecap': 'round',
+              'stroke-linejoin': 'round',
+              'stroke-dasharray': '16 9',
+              opacity: g.chaseUnlocked ? 0.45 : isFocusedGuard ? 0.95 : 0.65
+            })
+          );
+
+          // Directional arrows along each remaining segment
+          if (!g.chaseUnlocked) {
+            for (let i = 0; i < remainNodes.length - 1; i++) {
+              const a = NODE_BY_ID[remainNodes[i]];
+              const b = NODE_BY_ID[remainNodes[i + 1]];
+              if (!a || !b) continue;
+              const mx = (a.x + b.x) / 2;
+              const my = (a.y + b.y) / 2;
+              const ang = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+              pathLayer.appendChild(
+                el('polygon', {
+                  points: '10,0 -7,-7 -7,7',
+                  fill: '#ffffff',
+                  stroke: routeColor,
+                  'stroke-width': 2,
+                  transform: `translate(${mx},${my}) rotate(${ang})`,
+                  opacity: isFocusedGuard ? 0.96 : 0.65
+                })
+              );
+            }
+          }
+        }
+
+        // Hexagon Destination Marker (⬡ 終點) at the end of the route!
         const endNd = NODE_BY_ID[g.activeRouteNodes[g.activeRouteNodes.length - 1]];
         if (endNd) {
-          const rHex = 34;
+          const rHex = 38;
           const hexPts = [];
           for (let k = 0; k < 6; k++) {
             const ang = (Math.PI / 3) * k - Math.PI / 6;
@@ -541,10 +644,24 @@ export class MapRenderer {
           pathLayer.appendChild(
             el('polygon', {
               points: hexPts.join(' '),
-              fill: 'rgba(15, 23, 42, 0.45)',
-              stroke: g.activeRouteColor || g.color,
-              'stroke-width': 4
+              fill: 'rgba(15, 23, 42, 0.55)',
+              stroke: routeColor,
+              'stroke-width': 4.5
             })
+          );
+          pathLayer.appendChild(
+            el(
+              'text',
+              {
+                x: endNd.x,
+                y: endNd.y - rHex - 8,
+                'text-anchor': 'middle',
+                fill: '#fef08a',
+                'font-size': 15,
+                'font-weight': 900
+              },
+              `⬡ ${g.name}終點`
+            )
           );
         }
       }
@@ -1043,4 +1160,102 @@ export class MapRenderer {
 
     this.svg.appendChild(pieceLayer);
   }
+}
+
+/**
+ * 產生一張「迷你巡邏路線卡 SVG」（類似實體桌遊路徑卡的小地圖）
+ * 可用於：① 地圖左上角常駐「宿管目前路線參考卡」 ② 抽卡選擇器中每張路線卡的視覺縮圖
+ */
+export function buildRouteMiniMapSvg({
+  routeNodes = [],
+  currentNodeId = null,
+  color = '#f59e0b',
+  width = 160,
+  height = 120
+}) {
+  const zoneRects = Object.values(ZONES)
+    .map((z) => {
+      let fill = 'rgba(30, 41, 59, 0.72)';
+      if (z.kind === 'yard') fill = 'rgba(6, 78, 59, 0.65)';
+      else if (z.kind === 'office') fill = 'rgba(120, 53, 15, 0.75)';
+      else if (z.kind === 'wish') fill = 'rgba(49, 46, 129, 0.65)';
+      else if (z.kind === 'hall') fill = 'rgba(15, 23, 42, 0.9)';
+      return `<rect x="${z.rect.x}" y="${z.rect.y}" width="${z.rect.w}" height="${z.rect.h}" rx="18" fill="${fill}" stroke="rgba(148,163,184,0.28)" stroke-width="8" />`;
+    })
+    .join('');
+
+  let routeMarkup = '';
+  if (routeNodes.length >= 2) {
+    const currIdx = currentNodeId ? routeNodes.indexOf(currentNodeId) : 0;
+    const splitIdx = currIdx >= 0 ? currIdx : 0;
+
+    // Visited portion (dimmed)
+    if (splitIdx > 0) {
+      const vPts = routeNodes
+        .slice(0, splitIdx + 1)
+        .map((id) => NODE_BY_ID[id])
+        .filter(Boolean)
+        .map((n) => `${n.x},${n.y}`)
+        .join(' ');
+      routeMarkup += `<polyline points="${vPts}" fill="none" stroke="${color}" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" opacity="0.32" />`;
+    }
+
+    // Remaining route ahead (bright)
+    const remNodes = routeNodes.slice(splitIdx);
+    const rPts = remNodes
+      .map((id) => NODE_BY_ID[id])
+      .filter(Boolean)
+      .map((n) => `${n.x},${n.y}`)
+      .join(' ');
+    routeMarkup += `<polyline points="${rPts}" fill="none" stroke="${color}" stroke-width="40" stroke-linecap="round" stroke-linejoin="round" opacity="0.35" />`;
+    routeMarkup += `<polyline points="${rPts}" fill="none" stroke="${color}" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" />`;
+
+    // Direction arrows along remaining route
+    for (let i = 0; i < remNodes.length - 1; i++) {
+      const a = NODE_BY_ID[remNodes[i]];
+      const b = NODE_BY_ID[remNodes[i + 1]];
+      if (!a || !b) continue;
+      if (i % 2 === 0 || i === remNodes.length - 2) {
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        const ang = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
+        routeMarkup += `<polygon points="28,0 -20,-20 -20,20" fill="#ffffff" transform="translate(${mx},${my}) rotate(${ang})" />`;
+      }
+    }
+
+    // Start marker (small white circle)
+    const startNd = NODE_BY_ID[routeNodes[0]];
+    if (startNd) {
+      routeMarkup += `<circle cx="${startNd.x}" cy="${startNd.y}" r="28" fill="#0f172a" stroke="#ffffff" stroke-width="14" />`;
+    }
+
+    // End Hexagon marker (⬡)
+    const endNd = NODE_BY_ID[routeNodes[routeNodes.length - 1]];
+    if (endNd) {
+      const rHex = 56;
+      const pts = [];
+      for (let k = 0; k < 6; k++) {
+        const ang = (Math.PI / 3) * k - Math.PI / 6;
+        pts.push(`${(endNd.x + rHex * Math.cos(ang)).toFixed(0)},${(endNd.y + rHex * Math.sin(ang)).toFixed(0)}`);
+      }
+      routeMarkup += `<polygon points="${pts.join(' ')}" fill="${color}" stroke="#ffffff" stroke-width="14" />`;
+    }
+  }
+
+  // Current Guard Position Dot (always drawn even if off-route chasing!)
+  let curMarkup = '';
+  const curNd = currentNodeId ? NODE_BY_ID[currentNodeId] : null;
+  if (curNd) {
+    curMarkup = `
+      <circle cx="${curNd.x}" cy="${curNd.y}" r="54" fill="rgba(254, 240, 138, 0.35)" />
+      <circle cx="${curNd.x}" cy="${curNd.y}" r="36" fill="#fde047" stroke="#0b1120" stroke-width="14" />
+    `;
+  }
+
+  return `<svg class="mini-route-svg" width="${width}" height="${height}" viewBox="0 0 ${MAP_WIDTH} ${MAP_HEIGHT}" preserveAspectRatio="xMidYMid meet">
+    <rect x="0" y="0" width="${MAP_WIDTH}" height="${MAP_HEIGHT}" rx="36" fill="#070d1a" />
+    ${zoneRects}
+    ${routeMarkup}
+    ${curMarkup}
+  </svg>`;
 }

@@ -4,7 +4,7 @@ import {
   getReachableNodes,
   getSpeedForSteps
 } from '/shared/rules.js';
-import { MapRenderer } from './mapRenderer.js';
+import { buildRouteMiniMapSvg, MapRenderer } from './mapRenderer.js';
 import { sfx } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,6 +24,8 @@ const client = {
 
   // Local guard selection
   activeGuardId: null,
+  routePanelCollapsed: false,
+  previewPathCard: null,
 
   // UI state
   lastLogCount: 0,
@@ -622,6 +624,7 @@ function renderGame() {
   const interaction = computeMapInteraction(s, selfStudent);
   renderer.render(s, interaction, client.replayOverlay);
 
+  renderGuardRoutePanel(s);
   renderActionDock(s, selfStudent);
   renderLogs(s);
   renderPlayerStatus(s);
@@ -695,7 +698,8 @@ function computeMapInteraction(s, selfStudent) {
     reachableSecondary: {},
     fakeNoiseTargets: new Set(),
     selectedFakeNoiseNodeId: client.selectedFakeNodeId,
-    activeGuardId: client.activeGuardId
+    activeGuardId: client.activeGuardId,
+    previewRoute: client.previewPathCard
   };
 
   if (s.phase === 'student_turn' && selfStudent && !selfStudent.submitted) {
@@ -729,6 +733,113 @@ function computeMapInteraction(s, selfStudent) {
   }
 
   return interaction;
+}
+
+/**
+ * 宿管左上角常駐「目前巡邏路線圖」參考小卡（官方路徑卡模式專用）
+ */
+function renderGuardRoutePanel(s) {
+  const panel = $('guard-route-panel');
+  if (!panel) return;
+
+  const show = s.guardPatrolMode === 'path_cards' && s.selfTeam === 'guard' && s.phase !== 'lobby' && s.phase !== 'finished';
+  panel.classList.toggle('hidden', !show);
+  if (!show) return;
+
+  const myGuards = s.guards.filter((g) => g.controllerId === s.selfId);
+  const g = myGuards.find((x) => x.id === client.activeGuardId) || myGuards[0] || s.guards[0];
+  if (!g) return;
+
+  const routeNodes = g.activeRouteNodes || [];
+  const hasRoute = routeNodes.length >= 2;
+  const currIdx = hasRoute ? routeNodes.indexOf(g.nodeId) : -1;
+  const remStepsToEnd = hasRoute && currIdx >= 0 ? routeNodes.length - 1 - currIdx : hasRoute ? routeNodes.length - 1 : 0;
+
+  if (client.routePanelCollapsed) {
+    panel.classList.add('collapsed');
+    panel.innerHTML = `
+      <button id="btn-toggle-route-panel" class="route-panel-toggle-only">
+        <span class="path-dot" style="background:${g.activeRouteColor || g.color};"></span>
+        🗺️ ${g.name}路線圖 ▾
+      </button>
+    `;
+    $('btn-toggle-route-panel')?.addEventListener('click', () => {
+      client.routePanelCollapsed = false;
+      renderGuardRoutePanel(s);
+    });
+    return;
+  }
+
+  panel.classList.remove('collapsed');
+
+  const miniSvg = buildRouteMiniMapSvg({
+    routeNodes,
+    currentNodeId: g.nodeId,
+    color: g.activeRouteColor || g.color,
+    width: 164,
+    height: 122
+  });
+
+  let statusLine = '';
+  let breadcrumbHtml = '';
+  if (!hasRoute) {
+    statusLine = g.needsPathCard ? '請於下方選取新路線卡' : '尚未指定固定路線';
+  } else if (g.chaseUnlocked) {
+    statusLine = '🔓 已發現線索・可自由追捕';
+  } else if (g.returningToRoute) {
+    statusLine = '↩ 請沿最短路徑返回原路線';
+  } else {
+    const endLbl = NODE_BY_ID[routeNodes[routeNodes.length - 1]]?.label || '';
+    statusLine = `剩 ${remStepsToEnd} 步 → ⬡ ${endLbl}`;
+  }
+
+  if (hasRoute) {
+    const startSlice = currIdx >= 0 ? currIdx : 0;
+    const upcoming = routeNodes.slice(startSlice, startSlice + 5);
+    const tail = startSlice + 5 < routeNodes.length ? ' → …' : '';
+    breadcrumbHtml = `<div class="route-breadcrumbs">${upcoming
+      .map((nid, idx) => {
+        const lbl = NODE_BY_ID[nid]?.label || nid;
+        const isHere = nid === g.nodeId;
+        const isEnd = nid === routeNodes[routeNodes.length - 1];
+        return `<span class="rb-node ${isHere ? 'here' : isEnd ? 'end' : ''}">${isHere ? '📍' : isEnd ? '⬡' : ''}${escapeHtml(lbl)}</span>`;
+      })
+      .join('<span class="rb-arrow">›</span>')}${tail}</div>`;
+  }
+
+  const switchBtnHtml =
+    myGuards.length > 1
+      ? `<button id="btn-route-switch-guard" class="route-mini-btn" title="切換另一位宿管">⇄</button>`
+      : '';
+
+  panel.innerHTML = `
+    <div class="route-panel-header">
+      <div class="route-panel-title">
+        <span class="path-dot" style="background:${g.activeRouteColor || g.color};"></span>
+        <span>${g.name}｜${escapeHtml(g.activeRouteName || '待抽路徑卡')}</span>
+      </div>
+      <div style="display:flex;gap:4px;">
+        ${switchBtnHtml}
+        <button id="btn-toggle-route-panel" class="route-mini-btn" title="收合路線圖">▴</button>
+      </div>
+    </div>
+    <div class="route-panel-map">${miniSvg}</div>
+    <div class="route-panel-status">${statusLine}</div>
+    ${breadcrumbHtml}
+  `;
+
+  $('btn-toggle-route-panel')?.addEventListener('click', () => {
+    client.routePanelCollapsed = true;
+    renderGuardRoutePanel(s);
+  });
+  $('btn-route-switch-guard')?.addEventListener('click', () => {
+    const other = myGuards.find((x) => x.id !== g.id);
+    if (other) {
+      client.activeGuardId = other.id;
+      client.previewPathCard = null;
+      renderGame();
+    }
+  });
 }
 
 function renderActionDock(s, selfStudent) {
@@ -922,21 +1033,32 @@ function renderActionDock(s, selfStudent) {
     const remWalk = activeGuard ? Math.max(0, activeGuard.walkLimit - activeGuard.stepsUsed) : 0;
     const remRun = activeGuard ? Math.max(0, activeGuard.runLimit - activeGuard.stepsUsed) : 0;
 
-    // Official Path Cards picker & route status banner
+    // Official Path Cards picker (with Mini Route Map inside every card!) & route status banner
     let pathCardUiHtml = '';
     if (s.guardPatrolMode === 'path_cards' && activeGuard && !activeGuard.finishedTurn) {
       if (activeGuard.needsPathCard && activeGuard.availablePathCards?.length > 0) {
         const cardBtns = activeGuard.availablePathCards
-          .map(
-            (c) => `<button class="path-card-btn" data-pick-path-card="${c.id}" style="border-color:${c.color};">
-              <span class="path-dot" style="background:${c.color};"></span>
-              ${escapeHtml(c.name)} → ${escapeHtml(c.destLabel)}
-            </button>`
-          )
+          .map((c) => {
+            const thumb = buildRouteMiniMapSvg({
+              routeNodes: c.nodes,
+              currentNodeId: activeGuard.nodeId,
+              color: c.color,
+              width: 108,
+              height: 80
+            });
+            return `<button class="path-card-visual" data-pick-path-card="${c.id}" style="border-color:${c.color};">
+              <div class="path-card-thumb">${thumb}</div>
+              <div class="path-card-meta">
+                <span class="path-dot" style="background:${c.color};"></span>
+                <span class="path-card-name">${escapeHtml(c.name)}</span>
+              </div>
+              <div class="path-card-dest">終點 ⬡ ${escapeHtml(c.destLabel)}（${c.nodes.length - 1}步）</div>
+            </button>`;
+          })
           .join('');
         pathCardUiHtml = `
           <div class="path-card-picker">
-            <div class="path-picker-title">🗺️ 請先為 <strong>${activeGuard.name}</strong> 選擇巡邏路徑卡：</div>
+            <div class="path-picker-title">🗺️ 請為 <strong>${activeGuard.name}</strong> 選擇巡邏路徑卡（每張卡片皆附路線縮圖）：</div>
             <div class="card-strip">${cardBtns}</div>
           </div>`;
       } else if (activeGuard.chaseUnlocked) {
@@ -976,11 +1098,28 @@ function renderActionDock(s, selfStudent) {
     `;
 
     dock.querySelectorAll('[data-pick-path-card]').forEach((btn) => {
+      const cid = btn.dataset.pickPathCard;
+      const cardObj = activeGuard?.availablePathCards?.find((c) => c.id === cid) || null;
+      btn.addEventListener('mouseenter', () => {
+        if (cardObj) {
+          client.previewPathCard = cardObj;
+          const interaction = computeMapInteraction(s, null);
+          renderer.render(s, interaction, client.replayOverlay);
+        }
+      });
+      btn.addEventListener('mouseleave', () => {
+        if (client.previewPathCard) {
+          client.previewPathCard = null;
+          const interaction = computeMapInteraction(s, null);
+          renderer.render(s, interaction, client.replayOverlay);
+        }
+      });
       btn.addEventListener('click', () => {
+        client.previewPathCard = null;
         send({
           type: 'guard_select_path_card',
           guardId: activeGuard.id,
-          cardId: btn.dataset.pickPathCard
+          cardId: cid
         });
         sfx.step();
       });
