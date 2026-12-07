@@ -505,8 +505,51 @@ export class MapRenderer {
     }
     this.svg.appendChild(edgeLayer);
 
-    // 4. Planned Student Path Preview & Replay Guard Trail
+    // 4. Active Guard Patrol Route Rails (Official Path Cards Mode) + Planned Student Path + Replay Trail
     const pathLayer = el('g');
+
+    if (state.guardPatrolMode === 'path_cards' && !replayOverlay) {
+      for (const g of state.guards || []) {
+        if (!g.activeRouteNodes || g.activeRouteNodes.length < 2) continue;
+        const pts = g.activeRouteNodes
+          .map((nid) => NODE_BY_ID[nid])
+          .filter(Boolean)
+          .map((n) => `${n.x},${n.y}`)
+          .join(' ');
+        pathLayer.appendChild(
+          el('polyline', {
+            points: pts,
+            fill: 'none',
+            stroke: g.activeRouteColor || g.color,
+            'stroke-width': 9,
+            'stroke-linecap': 'round',
+            'stroke-linejoin': 'round',
+            'stroke-dasharray': '15 9',
+            opacity: g.chaseUnlocked ? 0.45 : 0.85
+          })
+        );
+
+        // Hexagon Destination Marker (⬡) at the end of the route!
+        const endNd = NODE_BY_ID[g.activeRouteNodes[g.activeRouteNodes.length - 1]];
+        if (endNd) {
+          const rHex = 34;
+          const hexPts = [];
+          for (let k = 0; k < 6; k++) {
+            const ang = (Math.PI / 3) * k - Math.PI / 6;
+            hexPts.push(`${(endNd.x + rHex * Math.cos(ang)).toFixed(1)},${(endNd.y + rHex * Math.sin(ang)).toFixed(1)}`);
+          }
+          pathLayer.appendChild(
+            el('polygon', {
+              points: hexPts.join(' '),
+              fill: 'rgba(15, 23, 42, 0.45)',
+              stroke: g.activeRouteColor || g.color,
+              'stroke-width': 4
+            })
+          );
+        }
+      }
+    }
+
     if (plannedPath.length >= 2) {
       const pts = plannedPath
         .map((nid) => NODE_BY_ID[nid])

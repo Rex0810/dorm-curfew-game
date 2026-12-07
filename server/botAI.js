@@ -89,6 +89,39 @@ function decideAndRunGuardBotTurn(game, guard, botPlayerId) {
   const runMax = GUARD_MODES.run.maxSteps + (guard.extraStepActive ? 1 : 0);
   const minSteps = GUARD_MODES.walk.minSteps;
 
+  // Path Cards Mode handling for Bot Guard!
+  if (game.guardPatrolMode === 'path_cards' && !guard.chaseUnlocked) {
+    let safety = 0;
+    while (game.phase === 'guard_turn' && !guard.finishedTurn && guard.stepsUsed < walkMax && safety < 10) {
+      safety++;
+      if (!guard.chaseUnlocked && guard.activeRouteNodes.length === 0) {
+        const cards = game.getAvailablePathCardsForGuard(guard);
+        if (cards.length > 0) {
+          const nonUTurn = cards.filter((c) => !c.isUTurn);
+          const pick = (nonUTurn.length > 0 ? nonUTurn : cards)[Math.floor(game.rng() * (nonUTurn.length > 0 ? nonUTurn.length : cards.length))];
+          game.selectGuardPathCard(botPlayerId, { guardId: guard.id, cardId: pick.id });
+        }
+      }
+      if (guard.chaseUnlocked) break; // Spotted someone mid-route -> switch to chase logic below!
+
+      const legal = game._computeGuardLegalMoves(guard);
+      const walkEntries = Object.entries(legal.walk);
+      if (walkEntries.length === 0) break;
+      // Pick the furthest legal walk step (keeps hearing ON!)
+      walkEntries.sort((a, b) => b[1] - a[1]);
+      const [dest] = walkEntries[0];
+      const res = game.moveGuardStep(botPlayerId, { guardId: guard.id, targetNodeId: dest });
+      if (res.gameOver || game.phase !== 'guard_turn') return;
+    }
+
+    if (game.phase === 'guard_turn' && !guard.finishedTurn && !guard.chaseUnlocked) {
+      if (guard.stepsUsed >= minSteps) {
+        game.endGuardTurn(botPlayerId, { guardId: guard.id });
+        return;
+      }
+    }
+  }
+
   const visibleStudents = game.getStudents().filter((s) => s.visible && !s.caught);
   let targetNode = null;
   let allowRun = false;

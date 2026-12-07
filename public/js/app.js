@@ -478,6 +478,14 @@ function renderLobby() {
   const me = s.players.find((p) => p.id === s.selfId);
   const isHost = s.hostPlayerId === s.selfId;
 
+  // Patrol mode toggle (Free vs Official Path Cards)
+  document.querySelectorAll('#patrol-mode-selector .mode-btn').forEach((btn) => {
+    const active = btn.dataset.patrolMode === (s.guardPatrolMode || 'free');
+    btn.classList.toggle('active', active);
+    btn.disabled = !isHost;
+  });
+  $('patrol-mode-hint').textContent = isHost ? '點擊切換本局規則' : '由房主決定本局規則';
+
   document.querySelectorAll('#role-selector .role-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.role === (me?.preferredRole || 'auto'));
   });
@@ -714,15 +722,9 @@ function computeMapInteraction(s, selfStudent) {
     const activeGuard = s.guards.find(
       (g) => g.id === client.activeGuardId && g.controllerId === s.selfId && !g.finishedTurn
     );
-    if (activeGuard) {
-      const remWalk = Math.max(0, activeGuard.walkLimit - activeGuard.stepsUsed);
-      const remRun = Math.max(0, activeGuard.runLimit - activeGuard.stepsUsed);
-      if (remWalk > 0) {
-        interaction.reachablePrimary = getReachableNodes(activeGuard.nodeId, remWalk, true);
-      }
-      if (remRun > 0) {
-        interaction.reachableSecondary = getReachableNodes(activeGuard.nodeId, remRun, true);
-      }
+    if (activeGuard && activeGuard.legalMoves) {
+      interaction.reachablePrimary = activeGuard.legalMoves.walk || {};
+      interaction.reachableSecondary = activeGuard.legalMoves.run || {};
     }
   }
 
@@ -920,13 +922,47 @@ function renderActionDock(s, selfStudent) {
     const remWalk = activeGuard ? Math.max(0, activeGuard.walkLimit - activeGuard.stepsUsed) : 0;
     const remRun = activeGuard ? Math.max(0, activeGuard.runLimit - activeGuard.stepsUsed) : 0;
 
+    // Official Path Cards picker & route status banner
+    let pathCardUiHtml = '';
+    if (s.guardPatrolMode === 'path_cards' && activeGuard && !activeGuard.finishedTurn) {
+      if (activeGuard.needsPathCard && activeGuard.availablePathCards?.length > 0) {
+        const cardBtns = activeGuard.availablePathCards
+          .map(
+            (c) => `<button class="path-card-btn" data-pick-path-card="${c.id}" style="border-color:${c.color};">
+              <span class="path-dot" style="background:${c.color};"></span>
+              ${escapeHtml(c.name)} → ${escapeHtml(c.destLabel)}
+            </button>`
+          )
+          .join('');
+        pathCardUiHtml = `
+          <div class="path-card-picker">
+            <div class="path-picker-title">🗺️ 請先為 <strong>${activeGuard.name}</strong> 選擇巡邏路徑卡：</div>
+            <div class="card-strip">${cardBtns}</div>
+          </div>`;
+      } else if (activeGuard.chaseUnlocked) {
+        pathCardUiHtml = `<div class="path-status-pill chase">🔓 已發現線索！${activeGuard.name} 本回合可偏離路線自由追捕！</div>`;
+      } else if (activeGuard.returningToRoute) {
+        pathCardUiHtml = `<div class="path-status-pill returning">↩ 無線索：請沿最短路徑（亮圈）返回「${escapeHtml(activeGuard.activeRouteName || '原路線')}」</div>`;
+      } else if (activeGuard.activeRouteName) {
+        const endNd = activeGuard.activeRouteNodes?.[activeGuard.activeRouteNodes.length - 1];
+        const endLbl = NODE_BY_ID[endNd]?.label || '';
+        pathCardUiHtml = `<div class="path-status-pill onroute" style="border-color:${activeGuard.activeRouteColor || '#f59e0b'};">
+          <span class="path-dot" style="background:${activeGuard.activeRouteColor || '#f59e0b'};"></span>
+          沿「${escapeHtml(activeGuard.activeRouteName)}」巡邏 → 終點 ⬡ ${escapeHtml(endLbl)}
+        </div>`;
+      }
+    }
+
     dock.innerHTML = `
       <div class="guard-tabs">${tabsHtml}</div>
+      ${pathCardUiHtml}
       <div class="dock-sub">
         ${
           allMyFinished
             ? '✅ 你負責的宿管均已完成巡邏，等待隊友…'
-            : `操作 <strong>${activeGuard.name}</strong>：藍圈步行剩 ${remWalk} 步（結束可擲骰聆聽 👂）｜紅圈奔跑總剩 ${remRun} 步（不聽聲 🏃）`
+            : activeGuard.needsPathCard
+              ? '選取上方一張路徑卡後，地圖即會亮起該路線可前進的步數格！'
+              : `操作 <strong>${activeGuard.name}</strong>：藍圈步行剩 ${remWalk} 步（結束可擲骰聆聽 👂）｜紅圈奔跑總剩 ${remRun} 步（不聽聲 🏃）`
         }
       </div>
       ${blessHtml}
@@ -938,6 +974,17 @@ function renderActionDock(s, selfStudent) {
         }
       </div>
     `;
+
+    dock.querySelectorAll('[data-pick-path-card]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        send({
+          type: 'guard_select_path_card',
+          guardId: activeGuard.id,
+          cardId: btn.dataset.pickPathCard
+        });
+        sfx.step();
+      });
+    });
 
     dock.querySelectorAll('[data-select-guard]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1125,6 +1172,10 @@ $('btn-leave-lobby').addEventListener('click', () => {
   client.state = null;
   history.replaceState(null, '', location.pathname);
   showScreen('home');
+});
+
+document.querySelectorAll('#patrol-mode-selector .mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => send({ type: 'host_set_patrol_mode', mode: btn.dataset.patrolMode }));
 });
 
 document.querySelectorAll('#role-selector .role-btn').forEach((btn) => {

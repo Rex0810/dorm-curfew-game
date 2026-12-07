@@ -380,6 +380,122 @@ export const PATROL_HINTS = {
   warden: ['OFFICE_E', 'OFFICE_C', 'YARD_N', 'YARD_C', 'YARD_S', 'SH6', 'SH5', 'BUSH_2', 'BUSH_1', 'MID_WS', 'MID_W', 'KW1', 'NH4', 'NH5', 'NH6', 'NH7', 'NH8', 'NH9', 'KE1', 'MID_E', 'MID_ES', 'RACK_2', 'RACK_1', 'YARD_S', 'YARD_C']
 };
 
+/**
+ * 官方「固定巡邏路徑卡」牌庫（14 條雙向巡邏路線 + 2 張原地迴轉卡 = 16 張，對應原版 p.20）
+ * 巡邏樞紐六角站點：OFFICE_W / OFFICE_E / WH4 / EH4 / YARD_C / SH4 / SH9
+ * 每條路線皆可正向或反向行駛（只要起點與宿管目前位置相符即可選取！）
+ */
+export const PATROL_HUBS = ['OFFICE_W', 'OFFICE_E', 'WH4', 'EH4', 'YARD_C', 'SH4', 'SH9'];
+
+export const PATROL_PATH_CARDS = [
+  {
+    id: 'pc_nw_outer',
+    name: '北西外環線',
+    color: '#ef4444',
+    nodes: ['OFFICE_W', 'NH6', 'NH5', 'NH4', 'NH3', 'NH2', 'WH1', 'WH2', 'WH3', 'WH4']
+  },
+  {
+    id: 'pc_nw_inner',
+    name: '西鑰匙捷徑線',
+    color: '#f97316',
+    nodes: ['OFFICE_W', 'NH6', 'NH5', 'NH4', 'KW1', 'WH2', 'WH3', 'WH4']
+  },
+  {
+    id: 'pc_offw_yard',
+    name: '西值班中庭線',
+    color: '#eab308',
+    nodes: ['OFFICE_W', 'OFFICE_C', 'YARD_N', 'YARD_C']
+  },
+  {
+    id: 'pc_ne_outer',
+    name: '北東外環線',
+    color: '#3b82f6',
+    nodes: ['OFFICE_E', 'NH7', 'NH8', 'NH9', 'NH10', 'NH11', 'EH1', 'EH2', 'EH3', 'EH4']
+  },
+  {
+    id: 'pc_ne_inner',
+    name: '東信箱捷徑線',
+    color: '#06b6d4',
+    nodes: ['OFFICE_E', 'NH7', 'NH8', 'NH9', 'KE1', 'EH2', 'EH3', 'EH4']
+  },
+  {
+    id: 'pc_offe_yard',
+    name: '東值班中庭線',
+    color: '#f59e0b',
+    nodes: ['OFFICE_E', 'OFFICE_C', 'YARD_N', 'YARD_C']
+  },
+  {
+    id: 'pc_wh_south',
+    name: '西側長廊南線',
+    color: '#22c55e',
+    nodes: ['WH4', 'WH5', 'WH6', 'WH7', 'WH8', 'SH2', 'SH3', 'SH4']
+  },
+  {
+    id: 'pc_wh_cloister',
+    name: '西迴廊直下線',
+    color: '#10b981',
+    nodes: ['WH4', 'MID_W', 'MID_WS', 'SH3', 'SH4']
+  },
+  {
+    id: 'pc_wh_yard',
+    name: '西中庭切入線',
+    color: '#84cc16',
+    nodes: ['WH4', 'MID_W', 'YARD_NW', 'YARD_C']
+  },
+  {
+    id: 'pc_eh_south',
+    name: '東側長廊南線',
+    color: '#a855f7',
+    nodes: ['EH4', 'EH5', 'EH6', 'EH7', 'EH8', 'SH11', 'SH10', 'SH9']
+  },
+  {
+    id: 'pc_eh_cloister',
+    name: '東迴廊直下線',
+    color: '#ec4899',
+    nodes: ['EH4', 'MID_E', 'MID_ES', 'SH10', 'SH9']
+  },
+  {
+    id: 'pc_eh_yard',
+    name: '東中庭切入線',
+    color: '#8b5cf6',
+    nodes: ['EH4', 'MID_E', 'YARD_NE', 'YARD_C']
+  },
+  {
+    id: 'pc_yard_sw',
+    name: '中庭花圃南線',
+    color: '#14b8a6',
+    nodes: ['YARD_C', 'YARD_SW', 'BUSH_1', 'BUSH_2', 'SH5', 'SH4']
+  },
+  {
+    id: 'pc_yard_se',
+    name: '中庭曬衣南線',
+    color: '#f43f5e',
+    nodes: ['YARD_C', 'YARD_SE', 'RACK_2', 'RACK_1', 'SH8', 'SH9']
+  },
+  {
+    id: 'pc_south_cross',
+    name: '南走廊橫貫線',
+    color: '#38bdf8',
+    nodes: ['SH4', 'SH5', 'SH6', 'SH7', 'SH8', 'SH9']
+  },
+  {
+    id: 'pc_uturn_1',
+    name: '原地迴轉卡 ①',
+    color: '#e2e8f0',
+    isUTurn: true,
+    nodes: []
+  },
+  {
+    id: 'pc_uturn_2',
+    name: '原地迴轉卡 ②',
+    color: '#e2e8f0',
+    isUTurn: true,
+    nodes: []
+  }
+];
+
+export const PATROL_CARD_BY_ID = Object.fromEntries(PATROL_PATH_CARDS.map((c) => [c.id, c]));
+
 export const NODE_BY_ID = Object.fromEntries(NODES.map((n) => [n.id, n]));
 export const EDGE_BY_ID = Object.fromEntries(EDGES.map((e) => [e.id, e]));
 

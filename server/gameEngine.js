@@ -4,7 +4,9 @@ import {
   KEYS,
   NODE_BY_ID,
   NODES,
+  PATROL_CARD_BY_ID,
   PATROL_HINTS,
+  PATROL_PATH_CARDS,
   WISH_BY_ID,
   WISHES
 } from '../shared/mapData.js';
@@ -46,6 +48,8 @@ export class DormCurfewGame {
     this.round = 1;
     this.studentSubTurn = 1; // Round 1: students execute movement twice (1, 2)
     this.hostPlayerId = null;
+    this.guardPatrolMode = options.guardPatrolMode || 'free'; // 'free' | 'path_cards'
+    this.availablePathCardIds = [];
 
     this.players = new Map();
     this.guards = [];
@@ -206,6 +210,20 @@ export class DormCurfewGame {
     return { ok: true };
   }
 
+  /**
+   * 房主在大廳切換宿管移動規則：'free'（自由巡邏）或 'path_cards'（官方固定巡邏路徑卡）
+   */
+  hostSetPatrolMode(requesterId, mode) {
+    if (this.phase !== 'lobby') return { ok: false, error: '僅能在大廳切換巡邏模式' };
+    if (requesterId !== this.hostPlayerId) return { ok: false, error: '只有房主可以切換巡邏模式' };
+    if (!['free', 'path_cards'].includes(mode)) return { ok: false, error: '無效的巡邏模式' };
+    this.guardPatrolMode = mode;
+    const label = mode === 'path_cards' ? '🗺️ 官方巡邏路徑卡模式' : '🧭 自由巡邏模式';
+    this.addLog(`⚙️ 房主切換宿管規則為「${label}」`);
+    this.updatedAt = Date.now();
+    return { ok: true };
+  }
+
   startGame(requesterId) {
     if (this.phase !== 'lobby') return { ok: false, error: '遊戲已開始' };
     if (requesterId && this.hostPlayerId && requesterId !== this.hostPlayerId) {
@@ -249,6 +267,8 @@ export class DormCurfewGame {
     const wardenController = guardPlayers.length >= 2 ? guardPlayers[1].id : guardPlayers[0].id;
     const guardBlessPool = shuffle(GUARD_BLESSINGS, this.rng);
 
+    this.availablePathCardIds = PATROL_PATH_CARDS.map((c) => c.id);
+
     this.guards = [
       {
         id: 'chief',
@@ -258,7 +278,7 @@ export class DormCurfewGame {
         color: '#f59e0b',
         controllerId: chiefController,
         nodeId: 'OFFICE_W',
-        facingAngle: -90, // Facing North toward NH3 hallway
+        facingAngle: -90, // Facing North toward NH6 hallway
         stepsUsed: 0,
         extraStepActive: false,
         rerollActive: false,
@@ -269,6 +289,13 @@ export class DormCurfewGame {
         finishedTurn: false,
         turnPath: ['OFFICE_W'],
         turnEvents: [],
+        activePathCardId: null,
+        activeRouteName: null,
+        activeRouteColor: null,
+        activeRouteNodes: [],
+        lastCompletedRouteNodes: null,
+        chaseUnlocked: false,
+        returningToRoute: false,
         blessing: { ...guardBlessPool[0], used: false },
         patrolHint: PATROL_HINTS.chief
       },
@@ -291,6 +318,13 @@ export class DormCurfewGame {
         finishedTurn: false,
         turnPath: ['OFFICE_E'],
         turnEvents: [],
+        activePathCardId: null,
+        activeRouteName: null,
+        activeRouteColor: null,
+        activeRouteNodes: [],
+        lastCompletedRouteNodes: null,
+        chaseUnlocked: false,
+        returningToRoute: false,
         blessing: { ...guardBlessPool[1 % guardBlessPool.length], used: false },
         patrolHint: PATROL_HINTS.warden
       }
@@ -735,8 +769,215 @@ export class DormCurfewGame {
       g.finishedTurn = false;
       g.turnPath = [g.nodeId];
       g.turnEvents = [];
+      this._evaluateGuardChaseState(g);
     }
-    this.addLog(`🔦 第 ${this.round} 回合・宿管巡邏開始！（每位須走 3–4 步步行聆聽，或 5–6 步奔跑追捕）`, 'phase');
+    const modeNote =
+      this.guardPatrolMode === 'path_cards'
+        ? '【官方路徑卡模式】請依路線巡邏，發現線索可偏離追捕！'
+        : '每位須走 3–4 步步行聆聽，或 5–6 步奔跑追捕';
+    this.addLog(`🔦 第 ${this.round} 回合・宿管巡邏開始！（${modeNote}）`, 'phase');
+  }
+
+  /**
+   * 判定某位宿管在官方路徑卡模式下是否觸發偏離條件（官方 p.21 三大條件）：
+   * ① 親眼看見學生 ② 場上有消失指示物 ③ 自己身旁有噪音指示物
+   */
+  _hasClueForGuard(guard) {
+    const vision = computeGuardVision(guard.nodeId);
+    const seesStudent = this.getStudents().some((s) => s.visible && !s.caught && vision.visibleNodes.has(s.nodeId));
+    const hasVanished = this.vanishedTokens.length > 0;
+    const hasNoiseNearMe = this.noiseTokens.some((n) => n.guardId === guard.id);
+    return seesStudent || hasVanished || hasNoiseNearMe;
+  }
+
+  _evaluateGuardChaseState(guard) {
+    if (this.guardPatrolMode !== 'path_cards') {
+      guard.chaseUnlocked = true;
+      guard.returningToRoute = false;
+      return;
+    }
+
+    if (this._hasClueForGuard(guard)) {
+      guard.chaseUnlocked = true;
+      guard.returningToRoute = false;
+      return;
+    }
+
+    guard.chaseUnlocked = false;
+    if (guard.activeRouteNodes && guard.activeRouteNodes.length > 0) {
+      guard.returningToRoute = !guard.activeRouteNodes.includes(guard.nodeId);
+    } else {
+      guard.returningToRoute = false;
+    }
+  }
+
+  /**
+   * 取得目前起點與該宿管位置相符的所有可用巡邏路徑卡（無卡可抽時自動將已棄卡重洗）
+   */
+  getAvailablePathCardsForGuard(guard) {
+    if (this.guardPatrolMode !== 'path_cards') return [];
+    const collect = (idList) => {
+      const results = [];
+      for (const cid of idList) {
+        const card = PATROL_CARD_BY_ID[cid];
+        if (!card) continue;
+        if (card.isUTurn) {
+          const prev = guard.lastCompletedRouteNodes;
+          if (prev && prev.length >= 2 && prev[prev.length - 1] === guard.nodeId) {
+            const reversed = [...prev].reverse();
+            results.push({
+              id: card.id,
+              name: `${card.name}（原路折返）`,
+              color: card.color,
+              isUTurn: true,
+              nodes: reversed,
+              destLabel: NODE_BY_ID[reversed[reversed.length - 1]]?.label || ''
+            });
+          }
+          continue;
+        }
+        if (card.nodes[0] === guard.nodeId) {
+          results.push({
+            id: card.id,
+            name: card.name,
+            color: card.color,
+            isUTurn: false,
+            nodes: [...card.nodes],
+            destLabel: NODE_BY_ID[card.nodes[card.nodes.length - 1]]?.label || ''
+          });
+        } else if (card.nodes[card.nodes.length - 1] === guard.nodeId) {
+          const rev = [...card.nodes].reverse();
+          results.push({
+            id: card.id,
+            name: `${card.name}（反向）`,
+            color: card.color,
+            isUTurn: false,
+            nodes: rev,
+            destLabel: NODE_BY_ID[rev[rev.length - 1]]?.label || ''
+          });
+        }
+      }
+      return results;
+    };
+
+    let options = collect(this.availablePathCardIds);
+    // If deck has no matching cards starting at guard.nodeId, recycle discarded non-active route cards
+    if (options.length === 0) {
+      const activeIds = new Set(this.guards.map((g) => g.activePathCardId).filter(Boolean));
+      const allIds = PATROL_PATH_CARDS.map((c) => c.id).filter((id) => !activeIds.has(id));
+      const recycled = collect(allIds);
+      if (recycled.length > 0) {
+        this.availablePathCardIds = allIds;
+        options = recycled;
+      }
+    }
+    return options;
+  }
+
+  /**
+   * 宿管選擇一張起點相符的巡邏路徑卡
+   */
+  selectGuardPathCard(playerId, { guardId, cardId }) {
+    if (this.phase !== 'guard_turn') return { ok: false, error: '目前不是宿管巡邏階段' };
+    if (this.guardPatrolMode !== 'path_cards') return { ok: false, error: '本局為自由巡邏模式，無需抽取路徑卡' };
+
+    const guard = this.guards.find((g) => g.id === guardId);
+    if (!guard || guard.controllerId !== playerId) return { ok: false, error: '無權操作該宿管' };
+    if (guard.finishedTurn) return { ok: false, error: `${guard.name} 本回合已結束移動` };
+    if (guard.activeRouteNodes && guard.activeRouteNodes.length > 0) {
+      return { ok: false, error: `${guard.name} 目前已有進行中的巡邏路線` };
+    }
+
+    const options = this.getAvailablePathCardsForGuard(guard);
+    const chosen = options.find((c) => c.id === cardId);
+    if (!chosen) return { ok: false, error: '這張路徑卡無法從目前位置出發' };
+
+    this.availablePathCardIds = this.availablePathCardIds.filter((id) => id !== cardId);
+    guard.activePathCardId = chosen.id;
+    guard.activeRouteName = chosen.name;
+    guard.activeRouteColor = chosen.color;
+    guard.activeRouteNodes = [...chosen.nodes];
+    guard.returningToRoute = false;
+
+    this.addLog(`🗺️ ${guard.name} 選取巡邏路徑「${chosen.name}」（終點：${chosen.destLabel}）`);
+    this.updatedAt = Date.now();
+    return { ok: true };
+  }
+
+  /**
+   * 計算該宿管在目前規則與狀態下「完全合法的下一步目標集合」
+   */
+  _computeGuardLegalMoves(guard) {
+    const empty = { walk: {}, run: {} };
+    if (this.phase !== 'guard_turn' || guard.finishedTurn) return empty;
+
+    const walkMax = GUARD_MODES.walk.maxSteps + (guard.extraStepActive ? 1 : 0);
+    const runMax = GUARD_MODES.run.maxSteps + (guard.extraStepActive ? 1 : 0);
+    const remWalk = Math.max(0, walkMax - guard.stepsUsed);
+    const remRun = Math.max(0, runMax - guard.stepsUsed);
+    if (remRun <= 0) return empty;
+
+    // Free patrol OR unlocked chase: any reachable node!
+    if (this.guardPatrolMode !== 'path_cards' || guard.chaseUnlocked) {
+      return {
+        walk: remWalk > 0 ? getReachableNodes(guard.nodeId, remWalk, true) : {},
+        run: getReachableNodes(guard.nodeId, remRun, true)
+      };
+    }
+
+    // Must select a path card first if none assigned!
+    if (!guard.activeRouteNodes || guard.activeRouteNodes.length === 0) {
+      // Edge case: if guard somehow ended chase off-hub without a route, allow moving toward nearest hub
+      const hubOptions = this.getAvailablePathCardsForGuard(guard);
+      if (hubOptions.length > 0) return empty;
+      // Otherwise let them walk freely to nearest hub
+      return {
+        walk: remWalk > 0 ? getReachableNodes(guard.nodeId, remWalk, true) : {},
+        run: getReachableNodes(guard.nodeId, remRun, true)
+      };
+    }
+
+    // Returning to route via shortest path (official p.21)
+    if (guard.returningToRoute) {
+      const targetSet = new Set(guard.activeRouteNodes);
+      // Find shortest distance from current node to any node on activeRouteNodes
+      const bestPaths = [];
+      let minD = 999;
+      for (const rNode of targetSet) {
+        const sp = findShortestPath(guard.nodeId, rNode, true);
+        if (!sp) continue;
+        const d = sp.length - 1;
+        if (d < minD) {
+          minD = d;
+          bestPaths.length = 0;
+          bestPaths.push(sp);
+        } else if (d === minD) {
+          bestPaths.push(sp);
+        }
+      }
+      const walk = {};
+      const run = {};
+      for (const sp of bestPaths) {
+        for (let step = 1; step < sp.length && step <= remRun; step++) {
+          const nid = sp[step];
+          if (step <= remWalk) walk[nid] = Math.min(walk[nid] ?? 99, step);
+          run[nid] = Math.min(run[nid] ?? 99, step);
+        }
+      }
+      return { walk, run };
+    }
+
+    // Normal on-route patrol: forward along activeRouteNodes up to end hexagon
+    const idx = guard.activeRouteNodes.indexOf(guard.nodeId);
+    if (idx < 0) return empty;
+    const walk = {};
+    const run = {};
+    for (let step = 1; step <= remRun && idx + step < guard.activeRouteNodes.length; step++) {
+      const nid = guard.activeRouteNodes[idx + step];
+      if (step <= remWalk) walk[nid] = step;
+      run[nid] = step;
+    }
+    return { walk, run };
   }
 
   /**
@@ -778,7 +1019,34 @@ export class DormCurfewGame {
     const walkMax = GUARD_MODES.walk.maxSteps + (guard.extraStepActive ? 1 : 0);
     const runMax = GUARD_MODES.run.maxSteps + (guard.extraStepActive ? 1 : 0);
 
-    const spath = findShortestPath(guard.nodeId, targetNodeId, true);
+    // Path Cards Mode enforcement (official p.20-21)
+    let spath = null;
+    if (this.guardPatrolMode === 'path_cards' && !guard.chaseUnlocked) {
+      const availCards = this.getAvailablePathCardsForGuard(guard);
+      if ((!guard.activeRouteNodes || guard.activeRouteNodes.length === 0) && availCards.length > 0) {
+        return { ok: false, error: `請先為 ${guard.name} 選擇一張巡邏路徑卡！` };
+      }
+      const legal = this._computeGuardLegalMoves(guard);
+      if (legal.run[targetNodeId] === undefined) {
+        return {
+          ok: false,
+          error: guard.returningToRoute
+            ? '目前無線索，須沿最短路徑返回原本的巡邏路線！'
+            : '官方路徑卡模式：目前無線索，請沿著彩色的巡邏路線前進！'
+        };
+      }
+      if (!guard.returningToRoute && guard.activeRouteNodes.length > 0) {
+        const currIdx = guard.activeRouteNodes.indexOf(guard.nodeId);
+        const destIdx = guard.activeRouteNodes.indexOf(targetNodeId);
+        if (currIdx >= 0 && destIdx > currIdx) {
+          spath = guard.activeRouteNodes.slice(currIdx, destIdx + 1);
+        }
+      }
+    }
+
+    if (!spath) {
+      spath = findShortestPath(guard.nodeId, targetNodeId, true);
+    }
     if (!spath || spath.length < 2) {
       return { ok: false, error: '請點擊其他可抵達的格子移動' };
     }
@@ -802,6 +1070,27 @@ export class DormCurfewGame {
         guard.ranThisTurn = true;
       }
 
+      // Check returning-to-route completion & route end hexagon completion (official p.20)
+      let completedRouteHex = false;
+      if (this.guardPatrolMode === 'path_cards' && guard.activeRouteNodes.length > 0) {
+        if (guard.returningToRoute && guard.activeRouteNodes.includes(b)) {
+          guard.returningToRoute = false;
+          this.addLog(`🗺️ ${guard.name} 已返回原巡邏路線「${guard.activeRouteName}」`);
+        }
+        const endHexNode = guard.activeRouteNodes[guard.activeRouteNodes.length - 1];
+        if (!guard.chaseUnlocked && b === endHexNode) {
+          guard.lastCompletedRouteNodes = [...guard.activeRouteNodes];
+          const finishedName = guard.activeRouteName;
+          guard.activePathCardId = null;
+          guard.activeRouteName = null;
+          guard.activeRouteColor = null;
+          guard.activeRouteNodes = [];
+          guard.returningToRoute = false;
+          completedRouteHex = true;
+          this.addLog(`⬡ ${guard.name} 抵達「${finishedName}」終點！請選取下一張路徑卡繼續巡邏`);
+        }
+      }
+
       const vision = computeGuardVision(guard.nodeId);
       for (const s of this.getStudents()) {
         // Official p.22: A student in their own dorm cannot be caught; already-caught student cannot be caught again
@@ -815,14 +1104,19 @@ export class DormCurfewGame {
           spottedEvents.push({ name: s.name, nodeLabel: NODE_BY_ID[s.nodeId].label });
           guard.turnEvents.push({ stepIndex: guard.turnPath.length - 1, type: 'spotted', text: `🔦 發現 ${s.name}！` });
           this.addLog(`🔦 ${guard.name} 在 ${NODE_BY_ID[s.nodeId].label} 發現了 ${s.name}！`, 'alert');
+          if (this.guardPatrolMode === 'path_cards' && !guard.chaseUnlocked) {
+            guard.chaseUnlocked = true;
+            guard.returningToRoute = false;
+            this.addLog(`🔓 ${guard.name} 發現目標，本回合可偏離路線自由追捕！`, 'warn');
+          }
         }
       }
 
       if (this._checkGuardWin()) {
         return { ok: true, spottedEvents, capturedEvents, gameOver: true };
       }
-      // Pause multi-step walk if spotted or captured so guard can decide next steps!
-      if (spottedEvents.length > 0 || capturedEvents.length > 0) {
+      // Pause multi-step walk if spotted, captured, or reached end hexagon (to pick next path card)!
+      if (spottedEvents.length > 0 || capturedEvents.length > 0 || completedRouteHex) {
         break;
       }
     }
@@ -1082,30 +1376,55 @@ export class DormCurfewGame {
       maxRounds: MAX_ROUNDS,
       studentSubTurn: this.studentSubTurn,
       hostPlayerId: this.hostPlayerId,
+      guardPatrolMode: this.guardPatrolMode,
       selfId: viewerId,
       selfTeam: viewer?.team || null,
       players: playersLobby,
       students: studentsPublic,
-      guards: this.guards.map((g) => ({
-        id: g.id,
-        name: g.name,
-        badge: g.badge,
-        avatar: g.avatar,
-        color: g.color,
-        controllerId: g.controllerId,
-        nodeId: g.nodeId,
-        facingAngle: g.facingAngle,
-        stepsUsed: g.stepsUsed,
-        minSteps: GUARD_MODES.walk.minSteps,
-        walkLimit: GUARD_MODES.walk.maxSteps + (g.extraStepActive ? 1 : 0),
-        runLimit: GUARD_MODES.run.maxSteps + (g.extraStepActive ? 1 : 0),
-        ranThisTurn: g.ranThisTurn,
-        listening: g.listening,
-        lastListenRoll: g.lastListenRoll,
-        finishedTurn: g.finishedTurn,
-        blessing: viewer?.team === 'guard' || isFinished ? g.blessing : null,
-        patrolHint: g.patrolHint
-      })),
+      guards: this.guards.map((g) => {
+        const isGuardViewer = viewer?.team === 'guard' || isFinished;
+        const availCards =
+          this.guardPatrolMode === 'path_cards' &&
+          this.phase === 'guard_turn' &&
+          !g.finishedTurn &&
+          !g.chaseUnlocked &&
+          g.activeRouteNodes.length === 0 &&
+          g.controllerId === viewerId
+            ? this.getAvailablePathCardsForGuard(g)
+            : [];
+        return {
+          id: g.id,
+          name: g.name,
+          badge: g.badge,
+          avatar: g.avatar,
+          color: g.color,
+          controllerId: g.controllerId,
+          nodeId: g.nodeId,
+          facingAngle: g.facingAngle,
+          stepsUsed: g.stepsUsed,
+          minSteps: GUARD_MODES.walk.minSteps,
+          walkLimit: GUARD_MODES.walk.maxSteps + (g.extraStepActive ? 1 : 0),
+          runLimit: GUARD_MODES.run.maxSteps + (g.extraStepActive ? 1 : 0),
+          ranThisTurn: g.ranThisTurn,
+          listening: g.listening,
+          lastListenRoll: g.lastListenRoll,
+          finishedTurn: g.finishedTurn,
+          activePathCardId: g.activePathCardId,
+          activeRouteName: g.activeRouteName,
+          activeRouteColor: g.activeRouteColor,
+          activeRouteNodes: g.activeRouteNodes,
+          chaseUnlocked: g.chaseUnlocked,
+          returningToRoute: g.returningToRoute,
+          needsPathCard: availCards.length > 0,
+          availablePathCards: availCards,
+          legalMoves:
+            this.phase === 'guard_turn' && g.controllerId === viewerId
+              ? this._computeGuardLegalMoves(g)
+              : { walk: {}, run: {} },
+          blessing: isGuardViewer ? g.blessing : null,
+          patrolHint: g.patrolHint
+        };
+      }),
       guardCaptureScore: this.guardCaptureScore,
       guardCaptureTarget: this.guardCaptureTarget,
       visibleZones: [...allGuardsVision.visibleZones],

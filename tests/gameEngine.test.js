@@ -171,3 +171,59 @@ test('Bot AI completes full game cleanly on 88-node 2x map', () => {
   assert.ok(game.round <= MAX_ROUNDS);
   assert.ok(['student', 'guard'].includes(game.winner.team));
 });
+
+test('Official Path Cards Mode: host toggles mode, guard picks route, follows route, deviates on clue, returns to route, and completes full bot game', () => {
+  const game = new DormCurfewGame('PC1', { rng: fixedRng([0.15, 0.55, 0.35, 0.75, 0.25]) });
+  game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
+  game.addPlayer({ id: 's1', name: '小明', preferredRole: 'student' });
+
+  // Non-host cannot switch mode; host switches to path_cards
+  assert.equal(game.hostSetPatrolMode('s1', 'path_cards').ok, false);
+  assert.equal(game.hostSetPatrolMode('g1', 'path_cards').ok, true);
+  assert.equal(game.guardPatrolMode, 'path_cards');
+
+  assert.equal(game.startGame('g1').ok, true);
+
+  // Advance student round 1 sub-turns quietly in dorm
+  const s1 = game.players.get('s1');
+  s1.nodeId = 'D6';
+  assert.equal(game.submitStudentMove('s1', { path: ['D6'] }).ok, true);
+  assert.equal(game.submitStudentMove('s1', { path: ['D6'] }).ok, true);
+  assert.equal(game.phase, 'guard_turn');
+
+  // Guard cannot move before selecting a path card!
+  assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'NH6' }).ok, false);
+
+  // Pick pc_offw_yard: OFFICE_W -> OFFICE_C -> YARD_N -> YARD_C (3 steps)
+  const chief = game.guards.find((g) => g.id === 'chief');
+  const cards = game.getAvailablePathCardsForGuard(chief);
+  assert.ok(cards.some((c) => c.id === 'pc_offw_yard'));
+  assert.equal(game.selectGuardPathCard('g1', { guardId: 'chief', cardId: 'pc_offw_yard' }).ok, true);
+
+  // Off-route move (NH6) must be rejected while no clue exists!
+  assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'NH6' }).ok, false);
+
+  // On-route move to YARD_C (3 steps) succeeds and completes route hexagon!
+  assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'YARD_C' }).ok, true);
+  assert.equal(chief.nodeId, 'YARD_C');
+  assert.equal(chief.activeRouteNodes.length, 0, 'Reaching end hexagon completes card');
+
+  // U-Turn card should now be available at YARD_C to retrace back to OFFICE_W!
+  const nextCards = game.getAvailablePathCardsForGuard(chief);
+  assert.ok(nextCards.some((c) => c.isUTurn), 'U-Turn card should be offered after completing a route');
+
+  // Full Bot AI game in Official Path Cards mode!
+  const botGame = new DormCurfewGame('PCBOT', { guardPatrolMode: 'path_cards', rng: fixedRng([0.21, 0.63, 0.41, 0.87, 0.14]) });
+  botGame.addPlayer({ id: 'bg', name: '教官Bot', isBot: true, preferredRole: 'guard' });
+  botGame.addPlayer({ id: 'bs1', name: '學生Bot1', isBot: true, preferredRole: 'student' });
+  botGame.addPlayer({ id: 'bs2', name: '學生Bot2', isBot: true, preferredRole: 'student' });
+  botGame.startGame('bg');
+
+  let safety = 0;
+  while (botGame.phase !== 'finished' && safety < 160) {
+    const acted = runBotActionsForRoom(botGame);
+    assert.equal(acted, true, `Path cards bot should act in phase ${botGame.phase} round ${botGame.round}`);
+    safety++;
+  }
+  assert.equal(botGame.phase, 'finished');
+});

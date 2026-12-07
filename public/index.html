@@ -66,6 +66,23 @@
       <div class="lobby-body">
         <div class="panel-card">
           <div class="panel-title-row">
+            <h2>宿管巡邏規則</h2>
+            <span class="hint-text" id="patrol-mode-hint">由房主切換</span>
+          </div>
+          <div class="patrol-mode-selector" id="patrol-mode-selector">
+            <button class="mode-btn active" data-patrol-mode="free">
+              <div class="mode-btn-title">🧭 自由巡邏</div>
+              <div class="mode-btn-desc">宿管可自由移動追查（入門推薦）</div>
+            </button>
+            <button class="mode-btn" data-patrol-mode="path_cards">
+              <div class="mode-btn-title">🗺️ 官方路徑卡</div>
+              <div class="mode-btn-desc">依 16 張路徑卡巡邏，見線索才可偏離</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-title-row">
             <h2>你的志願陣營</h2>
             <span class="hint-text">開局時由系統平衡分配</span>
           </div>
@@ -240,6 +257,12 @@
           <ul>
             <li>宿管走上學生所在格（非學生寢室）即抓捕成功：宿管 <strong>+1 分</strong>，學生<strong>保留鑰匙</strong>但<strong>失去已拿到的違禁品</strong>。</li>
             <li>被抓學生不會瞬間傳送：只要還在宿管視線內，必須以<strong>步行（3–4 格）沿最短路徑往自己寢室走</strong>（期間不擲噪音、不會再被抓）；一旦走到<strong>無宿管在場的區域</strong>即解除被抓狀態，下回合可再度自由偷溜！</li>
+          </ul>
+
+          <h3>🗺️ 宿管巡邏模式（大廳房主可切換）</h3>
+          <ul>
+            <li><strong>🧭 自由巡邏</strong>：宿管每回合自由往任意方向移動 3–4 步（步行聆聽）或 5–6 步（奔跑不聽聲）。</li>
+            <li><strong>🗺️ 官方路徑卡（原版規則）</strong>：宿管須抽取與起點相符的<strong>巡邏路徑卡</strong>沿彩色路線前進，抵達終點 ⬡ 即抽新卡走完剩餘步數（含 2 張原地迴轉卡）。僅當該宿管<strong>① 親眼看見學生 ② 場上有消失標記 ③ 身旁有噪音標記</strong>時才可偏離路線自由追捕；若回合開始時已無線索，須沿最短路徑返回原路線！</li>
           </ul>
 
           <h3>✨ 祝福卡（開局每人＆每位宿管各 1 張一次性秘技）</h3>
