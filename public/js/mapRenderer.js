@@ -272,12 +272,23 @@ export class MapRenderer {
 
     // During animated replay, compute vision dynamically from animated guard nodeIds!
     let visibleZoneSet = new Set(state.visibleZones || []);
+    let visibleNodeSet = new Set(state.visibleNodes || []);
     if (replayOverlay?.guardPos) {
       const virtualGuards = (state.guards || []).map((g) => ({
         nodeId: replayOverlay.guardPos[g.id]?.nodeId || g.nodeId
       }));
-      visibleZoneSet = computeAllGuardsVision(virtualGuards).visibleZones;
+      const dynVision = computeAllGuardsVision(virtualGuards);
+      visibleZoneSet = dynVision.visibleZones;
+      visibleNodeSet = dynVision.visibleNodes;
     }
+
+    // Group nodes by zone to detect partial-zone illumination (rooms split by interior curtains!)
+    const nodesByZone = new Map();
+    for (const nd of NODES) {
+      if (!nodesByZone.has(nd.zone)) nodesByZone.set(nd.zone, []);
+      nodesByZone.get(nd.zone).push(nd);
+    }
+    const partialLitZones = new Set();
 
     const {
       plannedPath = [],
@@ -340,7 +351,12 @@ export class MapRenderer {
     const orderedZones = Object.values(ZONES).sort((a, b) => (a.kind === 'cover' ? 1 : b.kind === 'cover' ? -1 : 0));
 
     for (const z of orderedZones) {
-      const isLit = visibleZoneSet.has(z.id);
+      const zNodes = nodesByZone.get(z.id) || [];
+      const litCount = zNodes.filter((n) => visibleNodeSet.has(n.id)).length;
+      const isFullyLit = visibleZoneSet.has(z.id) && (zNodes.length === 0 || litCount === zNodes.length);
+      const isPartiallyLit = litCount > 0 && litCount < zNodes.length;
+      if (isPartiallyLit) partialLitZones.add(z.id);
+      const isLit = isFullyLit;
 
       zoneLayer.appendChild(
         el('rect', {
@@ -363,7 +379,7 @@ export class MapRenderer {
             height: z.rect.h,
             preserveAspectRatio: 'xMidYMid slice',
             'clip-path': `url(#clip_${z.id})`,
-            opacity: isLit ? 0.94 : 0.74
+            opacity: isLit ? 0.94 : isPartiallyLit ? 0.84 : 0.74
           })
         );
         zoneLayer.appendChild(
@@ -389,6 +405,24 @@ export class MapRenderer {
         );
       }
 
+      // For partially lit rooms (divided by an interior curtain), illuminate ONLY the visible half!
+      if (isPartiallyLit) {
+        for (const nd of zNodes) {
+          if (!visibleNodeSet.has(nd.id)) continue;
+          zoneLayer.appendChild(
+            el('circle', {
+              cx: nd.x,
+              cy: nd.y,
+              r: 68,
+              fill: 'rgba(245, 158, 11, 0.26)',
+              stroke: 'rgba(251, 191, 36, 0.55)',
+              'stroke-width': 2.5,
+              'stroke-dasharray': '8 6'
+            })
+          );
+        }
+      }
+
       zoneLayer.appendChild(
         el('rect', {
           x: z.rect.x,
@@ -397,13 +431,14 @@ export class MapRenderer {
           height: z.rect.h,
           rx: 16,
           fill: 'none',
-          stroke: isLit ? '#fbbf24' : ZONE_STROKES[z.kind] || 'rgba(148,163,184,0.38)',
-          'stroke-width': isLit ? 4.5 : 2.6
+          stroke: isLit ? '#fbbf24' : isPartiallyLit ? '#f59e0b' : ZONE_STROKES[z.kind] || 'rgba(148,163,184,0.38)',
+          'stroke-width': isLit ? 4.5 : isPartiallyLit ? 3.5 : 2.6,
+          'stroke-dasharray': isPartiallyLit ? '12 7' : 'none'
         })
       );
 
       // Large High-Contrast Room Title Pill
-      const labelText = isLit ? `🔦 ${z.name}` : z.name;
+      const labelText = isLit ? `🔦 ${z.name}` : isPartiallyLit ? `🔦半區 ${z.name}` : z.name;
       const pillW = Math.min(z.rect.w - 14, labelText.length * 17 + 26);
       zoneLayer.appendChild(
         el('rect', {
@@ -412,8 +447,8 @@ export class MapRenderer {
           width: pillW,
           height: 30,
           rx: 9,
-          fill: isLit ? 'rgba(120, 53, 15, 0.92)' : 'rgba(7, 12, 24, 0.84)',
-          stroke: isLit ? 'rgba(251,191,36,0.85)' : 'rgba(148,163,184,0.34)',
+          fill: isLit || isPartiallyLit ? 'rgba(120, 53, 15, 0.92)' : 'rgba(7, 12, 24, 0.84)',
+          stroke: isLit || isPartiallyLit ? 'rgba(251,191,36,0.85)' : 'rgba(148,163,184,0.34)',
           'stroke-width': 1.6
         })
       );
@@ -423,7 +458,7 @@ export class MapRenderer {
           {
             x: z.rect.x + 18,
             y: z.rect.y + 29,
-            fill: isLit ? '#fef08a' : '#f1f5f9',
+            fill: isLit || isPartiallyLit ? '#fef08a' : '#f1f5f9',
             'font-size': 17.5,
             'font-weight': 800
           },
@@ -470,8 +505,30 @@ export class MapRenderer {
 
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
+      const isInteriorCurtain = isCurtain && a.zone === b.zone;
 
       if (isCurtain) {
+        if (isInteriorCurtain) {
+          // Draw a perpendicular dashed curtain partition line across the room divider!
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const px = (-dy / len) * 46;
+          const py = (dx / len) * 46;
+          edgeLayer.appendChild(
+            el('line', {
+              x1: mx - px,
+              y1: my - py,
+              x2: mx + px,
+              y2: my + py,
+              stroke: '#d8b4fe',
+              'stroke-width': 5.5,
+              'stroke-dasharray': '9 6',
+              'stroke-linecap': 'round',
+              opacity: 0.92
+            })
+          );
+        }
         edgeLayer.appendChild(
           el('rect', { x: mx - 16, y: my - 13, width: 32, height: 26, rx: 7, fill: '#3b0764', stroke: '#d8b4fe', 'stroke-width': 2.2 })
         );
@@ -708,6 +765,7 @@ export class MapRenderer {
 
     // 5. Large High-Readability Interactive Nodes
     const nodeLayer = el('g');
+    const objectivePinLayer = el('g', { 'pointer-events': 'none' });
     const plannedSet = new Set(plannedPath);
     const plannedEnd = plannedPath[plannedPath.length - 1];
 
@@ -728,6 +786,11 @@ export class MapRenderer {
           (selfStudent.hasKey && !selfStudent.hasWish && isMyWish) ||
           (selfStudent.hasKey && selfStudent.hasWish && isMyDorm));
 
+      // Also clearly highlight the student's upcoming Contraband Wish while they're still fetching their Key!
+      const isUpcomingWish = selfStudent && !selfStudent.hasKey && !selfStudent.hasWish && isMyWish;
+      const isIrrelevantSpecial =
+        selfStudent && ((keyObj && !isMyKey) || (node.role === 'wish' && !isMyWish));
+
       const g = el('g', { class: 'node-group' });
 
       if (isCurrentObjective) {
@@ -735,12 +798,35 @@ export class MapRenderer {
           el('circle', {
             cx: node.x,
             cy: node.y,
-            r: 38,
-            fill: 'rgba(52, 211, 153, 0.25)',
+            r: 58,
+            fill: 'rgba(52, 211, 153, 0.16)',
+            stroke: '#fde047',
+            'stroke-width': 4,
+            class: 'noise-ripple'
+          })
+        );
+        g.appendChild(
+          el('circle', {
+            cx: node.x,
+            cy: node.y,
+            r: 46,
+            fill: 'rgba(16, 185, 129, 0.3)',
             stroke: '#34d399',
-            'stroke-width': 4.5,
-            'stroke-dasharray': '9 5',
+            'stroke-width': 5,
+            'stroke-dasharray': '11 5',
             class: 'node-reachable'
+          })
+        );
+      } else if (isUpcomingWish) {
+        g.appendChild(
+          el('circle', {
+            cx: node.x,
+            cy: node.y,
+            r: 44,
+            fill: 'rgba(139, 92, 246, 0.24)',
+            stroke: '#c4b5fd',
+            'stroke-width': 4,
+            'stroke-dasharray': '9 5'
           })
         );
       }
@@ -761,7 +847,7 @@ export class MapRenderer {
           el('circle', {
             cx: node.x,
             cy: node.y,
-            r: 33,
+            r: isCurrentObjective ? 42 : 33,
             fill: 'rgba(56, 189, 248, 0.26)',
             stroke: '#38bdf8',
             'stroke-width': 3.5,
@@ -773,7 +859,7 @@ export class MapRenderer {
           el('circle', {
             cx: node.x,
             cy: node.y,
-            r: 33,
+            r: isCurrentObjective ? 42 : 33,
             fill: 'rgba(244, 63, 94, 0.22)',
             stroke: '#fb7185',
             'stroke-width': 3.2,
@@ -782,10 +868,22 @@ export class MapRenderer {
         );
       }
 
-      const nodeR = node.role === 'wish' || node.role === 'dorm' || keyObj ? 26 : 22;
+      const nodeR = isCurrentObjective
+        ? 36
+        : isUpcomingWish
+          ? 32
+          : node.role === 'wish' || node.role === 'dorm' || keyObj
+            ? 25
+            : 22;
       let fill = 'rgba(15, 23, 42, 0.94)';
       let stroke = '#94a3b8';
-      if (node.role === 'wish') {
+      if (isCurrentObjective) {
+        fill = keyObj ? keyObj.bg : node.role === 'wish' ? '#312e81' : '#064e3b';
+        stroke = '#fde047';
+      } else if (isUpcomingWish) {
+        fill = '#312e81';
+        stroke = '#c4b5fd';
+      } else if (node.role === 'wish') {
         fill = 'rgba(49, 46, 129, 0.94)';
         stroke = '#a5b4fc';
       } else if (node.role === 'office') {
@@ -805,8 +903,9 @@ export class MapRenderer {
           cy: node.y,
           r: nodeR,
           fill,
-          stroke: isCurrentObjective ? '#34d399' : stroke,
-          'stroke-width': plannedEnd === node.id || isCurrentObjective ? 4.5 : 2.8
+          stroke: isCurrentObjective ? '#fde047' : stroke,
+          'stroke-width': isCurrentObjective ? 5.5 : isUpcomingWish || plannedEnd === node.id ? 4.5 : 2.8,
+          opacity: isIrrelevantSpecial ? 0.52 : 1
         })
       );
 
@@ -819,14 +918,32 @@ export class MapRenderer {
         const showCollected = isMyKey && selfStudent.hasKey;
         const dimOtherKey = selfStudent && !isMyKey;
         const kIcon = buildColoredKeyIcon(node.x, node.y, keyObj.color, keyObj.bg, showCollected);
-        if (dimOtherKey) kIcon.setAttribute('opacity', '0.5');
+        if (isCurrentObjective) {
+          kIcon.setAttribute('transform', `translate(${node.x},${node.y}) scale(1.48) translate(${-node.x},${-node.y})`);
+        } else if (dimOtherKey) {
+          kIcon.setAttribute('opacity', '0.38');
+        }
         g.appendChild(kIcon);
       } else if (node.role === 'wish') {
         const w = WISHES.find((x) => x.id === node.wishId);
         const iconTxt = isMyWish && selfStudent.hasWish ? '✅' : w?.icon || '★';
-        g.appendChild(el('text', { x: node.x, y: node.y + 8, 'text-anchor': 'middle', 'font-size': 23 }, iconTxt));
+        const fontSize = isCurrentObjective ? 36 : isUpcomingWish ? 31 : 22;
+        g.appendChild(
+          el(
+            'text',
+            {
+              x: node.x,
+              y: node.y + Math.round(fontSize * 0.35),
+              'text-anchor': 'middle',
+              'font-size': fontSize,
+              opacity: isIrrelevantSpecial ? 0.42 : 1
+            },
+            iconTxt
+          )
+        );
       } else if (isMyDorm) {
-        g.appendChild(el('text', { x: node.x, y: node.y + 8, 'text-anchor': 'middle', 'font-size': 22 }, '🏠'));
+        const fontSize = isCurrentObjective ? 34 : 22;
+        g.appendChild(el('text', { x: node.x, y: node.y + Math.round(fontSize * 0.35), 'text-anchor': 'middle', 'font-size': fontSize }, '🏠'));
       } else if (node.role === 'cover') {
         g.appendChild(el('text', { x: node.x, y: node.y + 8, 'text-anchor': 'middle', 'font-size': 20 }, '🌿'));
       } else {
@@ -835,19 +952,59 @@ export class MapRenderer {
         );
       }
 
-      // Label Pill for key/wish/dorm/special nodes (keep clean on plain numbered corridors unless objective)
-      const showLabel = isCurrentObjective || keyObj || node.role === 'wish' || node.role === 'dorm' || node.role === 'guard_start';
-      if (showLabel) {
-        const badgeLabel = isCurrentObjective
+      // Prominent Floating Beacon Pin ABOVE the student's active target & upcoming contraband!
+      if (!replayOverlay && (isCurrentObjective || isUpcomingWish)) {
+        const w = node.role === 'wish' ? WISHES.find((x) => x.id === node.wishId) : null;
+        const pinText = isCurrentObjective
           ? !selfStudent.hasKey
-            ? `★ ${keyObj?.name || '目標鑰匙'}`
+            ? `🎯 ① 目標：${keyObj?.name || '專屬鑰匙'}`
             : !selfStudent.hasWish
-              ? '★ 你的違禁品'
-              : '★ 回寢室獲勝'
-          : keyObj
-            ? keyObj.name
-            : node.label;
+              ? `🎯 ② 目標：${w?.itemName || '違禁品'}`
+              : '🏆 ③ 回寢室獲勝！'
+          : `② 違禁品：${w?.itemName || '目標'}`;
+        const pinW = Math.max(138, pinText.length * 16.5 + 24);
+        const pinY = node.y - nodeR - 46;
+        objectivePinLayer.appendChild(
+          el('rect', {
+            x: node.x - pinW / 2,
+            y: pinY,
+            width: pinW,
+            height: 32,
+            rx: 10,
+            fill: isCurrentObjective ? '#065f46' : '#312e81',
+            stroke: isCurrentObjective ? '#fde047' : '#c4b5fd',
+            'stroke-width': isCurrentObjective ? 3 : 2.2
+          })
+        );
+        objectivePinLayer.appendChild(
+          el('polygon', {
+            points: `${node.x - 8},${pinY + 32} ${node.x + 8},${pinY + 32} ${node.x},${pinY + 42}`,
+            fill: isCurrentObjective ? '#fde047' : '#c4b5fd'
+          })
+        );
+        objectivePinLayer.appendChild(
+          el(
+            'text',
+            {
+              x: node.x,
+              y: pinY + 22,
+              'text-anchor': 'middle',
+              fill: '#ffffff',
+              'font-size': isCurrentObjective ? 16.5 : 15,
+              'font-weight': 900
+            },
+            pinText
+          )
+        );
+      }
 
+      // Label Pill below key/wish/dorm/special nodes (hide redundant bottom pill if big top beacon already shown)
+      const showLabel =
+        !isCurrentObjective &&
+        !isUpcomingWish &&
+        (keyObj || node.role === 'wish' || node.role === 'dorm' || node.role === 'guard_start');
+      if (showLabel) {
+        const badgeLabel = keyObj ? keyObj.name : node.label;
         const labelBgW = Math.max(58, badgeLabel.length * 13.5 + 14);
         g.appendChild(
           el('rect', {
@@ -856,9 +1013,10 @@ export class MapRenderer {
             width: labelBgW,
             height: 22,
             rx: 6,
-            fill: isCurrentObjective ? '#065f46' : 'rgba(7, 12, 24, 0.9)',
-            stroke: isCurrentObjective ? '#34d399' : keyObj ? keyObj.color : 'rgba(148,163,184,0.3)',
-            'stroke-width': isCurrentObjective || keyObj ? 2 : 1
+            fill: 'rgba(7, 12, 24, 0.9)',
+            stroke: keyObj ? keyObj.color : 'rgba(148,163,184,0.3)',
+            'stroke-width': keyObj ? 2 : 1,
+            opacity: isIrrelevantSpecial ? 0.5 : 1
           })
         );
         g.appendChild(
@@ -868,9 +1026,10 @@ export class MapRenderer {
               x: node.x,
               y: node.y + nodeR + 19,
               'text-anchor': 'middle',
-              fill: isCurrentObjective ? '#ecfdf5' : '#f1f5f9',
+              fill: '#f1f5f9',
               'font-size': 13.5,
-              'font-weight': 800
+              'font-weight': 800,
+              opacity: isIrrelevantSpecial ? 0.55 : 1
             },
             badgeLabel
           )
@@ -886,6 +1045,7 @@ export class MapRenderer {
       nodeLayer.appendChild(g);
     }
     this.svg.appendChild(nodeLayer);
+    this.svg.appendChild(objectivePinLayer);
 
     // 6. Vanished Tokens, Noise Tokens & Animated Hearing Sonar Wave
     const tokenLayer = el('g');

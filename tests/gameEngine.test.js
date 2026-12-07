@@ -107,6 +107,32 @@ test('Asymmetric Zone Vision: 7-dot East Glass Hall & 13-dot offset Courtyard vs
   const vSnack = computeGuardVision('SNK2');
   assert.ok(vSnack.visibleNodes.has('SNK4'));
   assert.equal(vSnack.visibleNodes.has('SNK_B1'), false, 'Snack backroom curtain shields student');
+
+  // Interior curtains inside large rooms: Guard in Cafeteria Dining (CAFE2) does NOT see Kitchen (CAFE5) in the SAME zone!
+  const vCafeDining = computeGuardVision('CAFE2');
+  assert.ok(vCafeDining.visibleNodes.has('CAFE1'));
+  assert.ok(vCafeDining.visibleNodes.has('CAFE3'));
+  assert.equal(vCafeDining.visibleNodes.has('CAFE4'), false, 'Interior cafeteria curtain blocks sight to kitchen');
+  assert.equal(vCafeDining.visibleNodes.has('CAFE5'), false, 'Interior cafeteria curtain blocks sight to kitchen');
+
+  // Interior curtain in Gym: GYM2 sees main court (GYM2,3,5,6) but NOT west bleachers (GYM1,4)!
+  const vGymCourt = computeGuardVision('GYM2');
+  assert.ok(vGymCourt.visibleNodes.has('GYM6'));
+  assert.equal(vGymCourt.visibleNodes.has('GYM1'), false, 'Interior gym curtain shields west bleachers');
+
+  // Interior curtain in Library & PC Lab:
+  assert.equal(computeGuardVision('LIB1').visibleNodes.has('LIB5'), false, 'Interior library curtain blocks south hall');
+  assert.equal(computeGuardVision('PC1').visibleNodes.has('PC4'), false, 'Interior PC lab curtain blocks gaming corner');
+
+  // Single-entrance dead-end rooms MUST have exactly 1 exit to outside their zone!
+  for (const deadEndZone of ['key_e', 'roof_tank', 'inf_curt', 'club_nook', 'cafe_pantry', 'lib_stack']) {
+    const exits = EDGES.filter((e) => {
+      const za = NODE_BY_ID[e.from].zone;
+      const zb = NODE_BY_ID[e.to].zone;
+      return (za === deadEndZone) !== (zb === deadEndZone);
+    });
+    assert.equal(exits.length, 1, `Dead-end zone ${deadEndZone} should have exactly 1 exit, got ${exits.length}`);
+  }
 });
 
 test('Unique colored keys & locked door restriction on 148-node asymmetric map', () => {
@@ -121,13 +147,13 @@ test('Unique colored keys & locked door restriction on 148-node asymmetric map',
   assert.notEqual(s1.keyId, s2.keyId);
   assert.notEqual(s1.wishId, s2.wishId);
 
-  // NW1 -> SNK1 is a locked_door
-  s1.nodeId = 'NW1';
+  // WN3 -> SNK4 is a locked_door
+  s1.nodeId = 'WN3';
   s1.hasKey = false;
   s1.keyId = 'key_red';
   s1.keyNodeId = 'KW2';
 
-  assert.equal(game.submitStudentMove('s1', { path: ['NW1', 'SNK1'] }).ok, false);
+  assert.equal(game.submitStudentMove('s1', { path: ['WN3', 'SNK4'] }).ok, false);
 
   // Move to own red key KW2 via WN1 -> KW1 -> KW2 (2 steps)
   s1.nodeId = 'WN1';
@@ -135,10 +161,10 @@ test('Unique colored keys & locked door restriction on 148-node asymmetric map',
   assert.equal(game.submitStudentMove('s2', { path: [s2.nodeId] }).ok, true);
   assert.equal(s1.hasKey, true);
 
-  // Now student can traverse locked_door NW1 -> SNK1
+  // Now student can traverse locked_door WN3 -> SNK4
   game.phase = 'student_turn';
-  s1.nodeId = 'NW1';
-  assert.equal(game.submitStudentMove('s1', { path: ['NW1', 'SNK1'] }).ok, true);
+  s1.nodeId = 'WN3';
+  assert.equal(game.submitStudentMove('s1', { path: ['WN3', 'SNK4'] }).ok, true);
 });
 
 test('Guard movement records lastGuardReplay with full path and hearing roll, and enforces min 3 steps', () => {

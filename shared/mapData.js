@@ -44,18 +44,18 @@ export const ZONES = {
   hall_east_grand: { id: 'hall_east_grand', name: '東玻璃大長廊（7格）', kind: 'hall', rect: { x: 1488, y: 288, w: 112, h: 728 } },
   east_vestibule: { id: 'east_vestibule', name: '東穿堂門廳', kind: 'hall', rect: { x: 1488, y: 1032, w: 112, h: 238 } },
 
-  // ===== 6. 東翼上中段：電腦教室 + 東北配電藍鑰匙間 + 東翼觀星大露台＆水塔暗角 =====
-  pc_lab: { id: 'pc_lab', name: '電腦教室大廳（5格）', kind: 'wish', image: '/assets/scene_pc.jpg', rect: { x: 1618, y: 288, w: 342, h: 266 } },
-  key_e: { id: 'key_e', name: '東北配電鑰匙間', kind: 'key_alcove', rect: { x: 1976, y: 288, w: 200, h: 266 } },
+  // ===== 6. 東翼上中段：電腦教室(內含隔簾) + 單口配電藍鑰匙間 + 觀星露台 + 單口水塔暗角 =====
+  pc_lab: { id: 'pc_lab', name: '電腦教室大廳（內含遮光簾）', kind: 'wish', image: '/assets/scene_pc.jpg', rect: { x: 1618, y: 288, w: 342, h: 266 } },
+  key_e: { id: 'key_e', name: '東北配電間（單口死角）', kind: 'key_alcove', rect: { x: 1976, y: 288, w: 200, h: 266 } },
   rooftop: { id: 'rooftop', name: '東翼露天觀星台（5格開闊）', kind: 'wish', image: '/assets/scene_rooftop.jpg', rect: { x: 1618, y: 570, w: 356, h: 260 } },
-  roof_tank: { id: 'roof_tank', name: '水塔布簾暗角', kind: 'cover', rect: { x: 1990, y: 570, w: 186, h: 260 } },
+  roof_tank: { id: 'roof_tank', name: '水塔暗角（單口）', kind: 'cover', rect: { x: 1990, y: 570, w: 186, h: 260 } },
 
-  // ===== 7. 西翼中段（學生潛行天堂！）：病床簾 + 保健室 + 西拱門廊 + 社團 + 鍋爐管間 =====
-  inf_curt: { id: 'inf_curt', name: '病床簾幕隔間', kind: 'cover', rect: { x: 24, y: 656, w: 178, h: 274 } },
+  // ===== 7. 西翼中段：單口病床簾 + 保健室 + 西拱門廊 + 單口漫畫幕後 + 社團 + 鍋爐管間 =====
+  inf_curt: { id: 'inf_curt', name: '病床簾幕（單口）', kind: 'cover', rect: { x: 24, y: 656, w: 178, h: 274 } },
   infirmary: { id: 'infirmary', name: '西棟保健室', kind: 'key_alcove', rect: { x: 218, y: 656, w: 222, h: 274 } },
   cloister_w: { id: 'cloister_w', name: '西拱門陰影廊', kind: 'hall', rect: { x: 458, y: 512, w: 164, h: 418 } },
 
-  club_nook: { id: 'club_nook', name: '漫畫舞台幕後', kind: 'cover', rect: { x: 24, y: 946, w: 178, h: 324 } },
+  club_nook: { id: 'club_nook', name: '漫畫幕後（單口）', kind: 'cover', rect: { x: 24, y: 946, w: 178, h: 324 } },
   club: { id: 'club', name: '社團活動大廳（4格）', kind: 'wish', image: '/assets/scene_club.jpg', rect: { x: 218, y: 946, w: 220, h: 324 } },
   boiler: { id: 'boiler', name: '地下鍋爐管間', kind: 'cover', rect: { x: 454, y: 946, w: 168, h: 216 } },
 
@@ -64,22 +64,22 @@ export const ZONES = {
   bush: { id: 'bush', name: '溫室花棚（3格掩護）', kind: 'cover', rect: { x: 658, y: 558, w: 300, h: 138 } },
   rack: { id: 'rack', name: '曬衣竹架（3格掩護）', kind: 'cover', rect: { x: 1254, y: 806, w: 196, h: 326 } },
 
-  // ===== 9. 南棟錯位通道 + 西南學生餐廳與冷凍庫 =====
+  // ===== 9. 南棟錯位通道 + 西南學生餐廳(內含廚房隔簾)與單口冷凍庫 =====
   hall_sw: { id: 'hall_sw', name: '西南餐飲側廊', kind: 'hall', rect: { x: 454, y: 1176, w: 290, h: 94 } },
   hall_south_c: { id: 'hall_south_c', name: '中南大穿堂（6格開闊）', kind: 'hall', rect: { x: 760, y: 1168, w: 710, h: 102 } },
 
-  cafe_pantry: { id: 'cafe_pantry', name: '餐廳冷凍庫布簾', kind: 'cover', rect: { x: 24, y: 1286, w: 186, h: 314 } },
-  cafeteria: { id: 'cafeteria', name: '學生餐廳大廳（6格）', kind: 'wish', image: '/assets/scene_cafeteria.jpg', rect: { x: 226, y: 1286, w: 518, h: 314 } },
+  cafe_pantry: { id: 'cafe_pantry', name: '餐廳冷凍庫（單口）', kind: 'cover', rect: { x: 24, y: 1286, w: 186, h: 314 } },
+  cafeteria: { id: 'cafeteria', name: '學生餐廳大廳（內含廚房簾）', kind: 'wish', image: '/assets/scene_cafeteria.jpg', rect: { x: 226, y: 1286, w: 518, h: 314 } },
 
-  // ===== 10. 中南大體育館 + 舞台幕後 + 教務檔案密室 =====
-  gym: { id: 'gym', name: '室內大體育館（6格開闊）', kind: 'hall', rect: { x: 760, y: 1286, w: 394, h: 314 } },
+  // ===== 10. 中南大體育館(內含隔網簾) + 舞台幕後 + 教務檔案密室 =====
+  gym: { id: 'gym', name: '室內大體育館（內含隔網簾）', kind: 'hall', rect: { x: 760, y: 1286, w: 394, h: 314 } },
   gym_stage: { id: 'gym_stage', name: '舞台幕後布簾', kind: 'cover', rect: { x: 1170, y: 1286, w: 158, h: 314 } },
   archive: { id: 'archive', name: '教務檔案室', kind: 'key_alcove', rect: { x: 1344, y: 1286, w: 256, h: 152 } },
   arc_vault: { id: 'arc_vault', name: '密檔櫃布簾深處', kind: 'cover', rect: { x: 1344, y: 1454, w: 256, h: 146 } },
 
-  // ===== 11. 東南高塔圖書館 + 密林書架迷宮 + 東南暗巷迴廊 =====
-  library: { id: 'library', name: '東南圖書館閱覽廳（6格）', kind: 'wish', image: '/assets/scene_library.jpg', rect: { x: 1618, y: 846, w: 334, h: 600 } },
-  lib_stack: { id: 'lib_stack', name: '密林書架迷宮', kind: 'cover', rect: { x: 1968, y: 846, w: 208, h: 600 } },
+  // ===== 11. 東南高塔圖書館(內含書架簾) + 單口密林書架迷宮 + 東南暗巷迴廊 =====
+  library: { id: 'library', name: '東南圖書館（內含書架簾）', kind: 'wish', image: '/assets/scene_library.jpg', rect: { x: 1618, y: 846, w: 334, h: 600 } },
+  lib_stack: { id: 'lib_stack', name: '密林書架（單口迷宮）', kind: 'cover', rect: { x: 1968, y: 846, w: 208, h: 600 } },
   south_alley_e: { id: 'south_alley_e', name: '東南暗巷迴廊（4格）', kind: 'hall', rect: { x: 1618, y: 1462, w: 558, h: 138 } }
 };
 
@@ -97,7 +97,7 @@ export const KEYS = [
 export const WISHES = [
   { id: 'snack', nodeId: 'SNK4', roomName: '福利社大賣場', itemName: '限量宵夜泡麵', name: '福利社・限量宵夜泡麵', icon: '🍜' },
   { id: 'club', nodeId: 'CLB_N2', roomName: '漫畫舞台幕後', itemName: '被沒收的漫畫', name: '社團幕後・被沒收的漫畫', icon: '📚' },
-  { id: 'cafeteria', nodeId: 'CAFE_P3', roomName: '餐廳冷凍庫', itemName: '宵夜冰布丁', name: '餐廳冷凍庫・宵夜冰布丁', icon: '🍮' },
+  { id: 'cafeteria', nodeId: 'CAFE_P1', roomName: '餐廳冷凍庫深處', itemName: '宵夜冰布丁', name: '餐廳冷凍庫・宵夜冰布丁', icon: '🍮' },
   { id: 'rooftop', nodeId: 'ROOF_T1', roomName: '東翼觀星水塔角', itemName: '午夜觀星望遠鏡', name: '東翼水塔・午夜觀星望遠鏡', icon: '🌠' },
   { id: 'library', nodeId: 'LIB_S4', roomName: '密林書架深處', itemName: '期中考秘笈', name: '密林書架・期中考秘笈', icon: '📖' },
   { id: 'pc_lab', nodeId: 'PC4', roomName: '電腦教室大廳', itemName: '通宵遊戲主機', name: '電腦教室・通宵遊戲主機', icon: '🎮' }
@@ -257,10 +257,10 @@ export const NODES = [
   { id: 'SC5', num: 109, label: '南穿5', x: 1294, y: 1230, zone: 'hall_south_c', role: 'corridor' },
   { id: 'SC6', num: 110, label: '南穿6', x: 1412, y: 1230, zone: 'hall_south_c', role: 'corridor' },
 
-  // ===== 10. 西南餐廳與冷凍庫 (9 格) =====
-  { id: 'CAFE_P1', num: 111, label: '冷庫北門', x: 116, y: 1358, zone: 'cafe_pantry', role: 'cover' },
+  // ===== 10. 西南餐廳與單口冷凍庫 (9 格) =====
+  { id: 'CAFE_P1', num: 111, label: '布丁冰櫃', x: 116, y: 1358, zone: 'cafe_pantry', role: 'wish', wishId: 'cafeteria' },
   { id: 'CAFE_P2', num: 112, label: '冷凍走道', x: 116, y: 1452, zone: 'cafe_pantry', role: 'cover' },
-  { id: 'CAFE_P3', num: 113, label: '布丁冰櫃', x: 116, y: 1546, zone: 'cafe_pantry', role: 'wish', wishId: 'cafeteria' },
+  { id: 'CAFE_P3', num: 113, label: '冷庫入口', x: 116, y: 1546, zone: 'cafe_pantry', role: 'cover' },
 
   { id: 'CAFE1', num: 114, label: '餐桌西', x: 304, y: 1378, zone: 'cafeteria', role: 'room' },
   { id: 'CAFE2', num: 115, label: '餐桌中', x: 484, y: 1378, zone: 'cafeteria', role: 'room' },
@@ -328,7 +328,6 @@ export const EDGES = [
   { id: 'e_ne5_6', from: 'NE5', to: 'NE6', type: 'open' },
 
   // ===== 西翼上段：福利社 + 西舊梯廊 + 零食後倉 =====
-  { id: 'e_nw1_snk1', from: 'NW1', to: 'SNK1', type: 'locked_door' },
   { id: 'e_nw3_wn1', from: 'NW3', to: 'WN1', type: 'curtain' },
   { id: 'e_wn1_2', from: 'WN1', to: 'WN2', type: 'open' },
   { id: 'e_wn2_3', from: 'WN2', to: 'WN3', type: 'open' },
@@ -341,7 +340,6 @@ export const EDGES = [
   { id: 'e_snk3_5', from: 'SNK3', to: 'SNK5', type: 'open' },
   { id: 'e_snk4_5', from: 'SNK4', to: 'SNK5', type: 'open' },
   { id: 'e_snk3_4', from: 'SNK3', to: 'SNK4', type: 'open' },
-  { id: 'e_snk3_b1', from: 'SNK3', to: 'SNK_B1', type: 'curtain' },
   { id: 'e_snk4_b2', from: 'SNK4', to: 'SNK_B2', type: 'curtain' },
   { id: 'e_wn3_b3', from: 'WN3', to: 'SNK_B3', type: 'curtain' },
   { id: 'e_snkb1_2', from: 'SNK_B1', to: 'SNK_B2', type: 'open' },
@@ -386,49 +384,39 @@ export const EDGES = [
   { id: 'e_eg7_ev1', from: 'EG7', to: 'EV1', type: 'curtain' },
   { id: 'e_ev1_2', from: 'EV1', to: 'EV2', type: 'open' },
 
-  // ===== 東翼上中段：電腦教室 + 配電藍鑰匙間 + 露天觀星台 + 水塔暗角 =====
+  // ===== 東翼上中段：電腦教室(內含遮光簾) + 單口配電藍鑰匙間 + 露天觀星台 + 單口水塔暗角 =====
   { id: 'e_ne4_pc1', from: 'NE4', to: 'PC1', type: 'door' },
   { id: 'e_ne5_pc2', from: 'NE5', to: 'PC2', type: 'locked_door' },
-  { id: 'e_ne6_ke1', from: 'NE6', to: 'KE1', type: 'door' },
+  { id: 'e_ne6_ke1', from: 'NE6', to: 'KE1', type: 'door' }, // 配電間唯一出入口！
   { id: 'e_eg1_pc1', from: 'EG1', to: 'PC1', type: 'door' },
   { id: 'e_eg3_pc5', from: 'EG3', to: 'PC5', type: 'locked_door' },
   { id: 'e_pc1_2', from: 'PC1', to: 'PC2', type: 'open' },
   { id: 'e_pc1_3', from: 'PC1', to: 'PC3', type: 'open' },
   { id: 'e_pc2_3', from: 'PC2', to: 'PC3', type: 'open' },
-  { id: 'e_pc3_4', from: 'PC3', to: 'PC4', type: 'open' },
-  { id: 'e_pc3_5', from: 'PC3', to: 'PC5', type: 'open' },
+  { id: 'e_pc3_4', from: 'PC3', to: 'PC4', type: 'curtain' }, // 室內遮光布簾：隔開電腦教室南北半區！
+  { id: 'e_pc3_5', from: 'PC3', to: 'PC5', type: 'curtain' }, // 室內遮光布簾
   { id: 'e_pc4_5', from: 'PC4', to: 'PC5', type: 'open' },
-  { id: 'e_pc2_ke1', from: 'PC2', to: 'KE1', type: 'curtain' },
-  { id: 'e_pc4_ke3', from: 'PC4', to: 'KE3', type: 'curtain' },
   { id: 'e_ke1_2', from: 'KE1', to: 'KE2', type: 'open' },
   { id: 'e_ke1_3', from: 'KE1', to: 'KE3', type: 'open' },
   { id: 'e_ke2_3', from: 'KE2', to: 'KE3', type: 'open' },
 
   { id: 'e_eg4_roof1', from: 'EG4', to: 'ROOF1', type: 'door' },
   { id: 'e_eg5_roof4', from: 'EG5', to: 'ROOF4', type: 'door' },
-  { id: 'e_pc5_roof1', from: 'PC5', to: 'ROOF1', type: 'door' },
-  { id: 'e_pc4_roof2', from: 'PC4', to: 'ROOF2', type: 'curtain' },
   { id: 'e_roof1_2', from: 'ROOF1', to: 'ROOF2', type: 'open' },
   { id: 'e_roof1_3', from: 'ROOF1', to: 'ROOF3', type: 'open' },
   { id: 'e_roof2_3', from: 'ROOF2', to: 'ROOF3', type: 'open' },
   { id: 'e_roof3_4', from: 'ROOF3', to: 'ROOF4', type: 'open' },
   { id: 'e_roof3_5', from: 'ROOF3', to: 'ROOF5', type: 'open' },
   { id: 'e_roof4_5', from: 'ROOF4', to: 'ROOF5', type: 'open' },
-  { id: 'e_ke3_rt1', from: 'KE3', to: 'ROOF_T1', type: 'locked_door' },
-  { id: 'e_roof2_rt1', from: 'ROOF2', to: 'ROOF_T1', type: 'locked_door' },
-  { id: 'e_roof5_rt2', from: 'ROOF5', to: 'ROOF_T2', type: 'curtain' },
+  { id: 'e_roof5_rt2', from: 'ROOF5', to: 'ROOF_T2', type: 'curtain' }, // 水塔暗角唯一出入口！
   { id: 'e_rt1_2', from: 'ROOF_T1', to: 'ROOF_T2', type: 'open' },
   { id: 'e_roof4_lib1', from: 'ROOF4', to: 'LIB1', type: 'door' },
-  { id: 'e_roof5_lib2', from: 'ROOF5', to: 'LIB2', type: 'door' },
-  { id: 'e_rt2_libs1', from: 'ROOF_T2', to: 'LIB_S1', type: 'curtain' },
 
-  // ===== 西翼中段：保健室 + 簾幕 + 西拱門廊 + 社團 + 鍋爐管間 =====
-  { id: 'e_snkb1_infc1', from: 'SNK_B1', to: 'INF_C1', type: 'curtain' },
+  // ===== 西翼中段：保健室 + 單口病床簾 + 西拱門廊 + 社團 + 單口漫畫幕後 + 鍋爐管間 =====
   { id: 'e_snkb2_inf1', from: 'SNK_B2', to: 'INF1', type: 'door' },
   { id: 'e_snkb3_inf2', from: 'SNK_B3', to: 'INF2', type: 'door' },
   { id: 'e_infc1_2', from: 'INF_C1', to: 'INF_C2', type: 'open' },
-  { id: 'e_inf1_c1', from: 'INF1', to: 'INF_C1', type: 'curtain' },
-  { id: 'e_inf3_c2', from: 'INF3', to: 'INF_C2', type: 'curtain' },
+  { id: 'e_inf1_c1', from: 'INF1', to: 'INF_C1', type: 'curtain' }, // 病床簾幕唯一出入口！
   { id: 'e_inf1_2', from: 'INF1', to: 'INF2', type: 'open' },
   { id: 'e_inf2_3', from: 'INF2', to: 'INF3', type: 'open' },
   { id: 'e_inf1_3', from: 'INF1', to: 'INF3', type: 'open' },
@@ -440,11 +428,9 @@ export const EDGES = [
   { id: 'e_cw2_3', from: 'CW2', to: 'CW3', type: 'open' },
   { id: 'e_cw3_4', from: 'CW3', to: 'CW4', type: 'open' },
 
-  { id: 'e_infc2_clbn1', from: 'INF_C2', to: 'CLB_N1', type: 'curtain' },
   { id: 'e_inf3_clb1', from: 'INF3', to: 'CLB1', type: 'door' },
   { id: 'e_clbn1_2', from: 'CLB_N1', to: 'CLB_N2', type: 'open' },
-  { id: 'e_clb1_n1', from: 'CLB1', to: 'CLB_N1', type: 'curtain' },
-  { id: 'e_clb3_n2', from: 'CLB3', to: 'CLB_N2', type: 'locked_door' },
+  { id: 'e_clb1_n1', from: 'CLB1', to: 'CLB_N1', type: 'curtain' }, // 漫畫幕後唯一出入口！
   { id: 'e_clb1_2', from: 'CLB1', to: 'CLB2', type: 'open' },
   { id: 'e_clb1_3', from: 'CLB1', to: 'CLB3', type: 'open' },
   { id: 'e_clb2_4', from: 'CLB2', to: 'CLB4', type: 'open' },
@@ -521,31 +507,27 @@ export const EDGES = [
   { id: 'e_sc5_6', from: 'SC5', to: 'SC6', type: 'open' },
   { id: 'e_sc6_ev2', from: 'SC6', to: 'EV2', type: 'curtain' },
 
-  // ===== 西南餐廳與冷凍庫 =====
-  { id: 'e_clbn2_cafep1', from: 'CLB_N2', to: 'CAFE_P1', type: 'curtain' },
+  // ===== 西南餐廳(內含廚房隔簾)與單口冷凍庫 =====
   { id: 'e_cafep1_2', from: 'CAFE_P1', to: 'CAFE_P2', type: 'open' },
   { id: 'e_cafep2_3', from: 'CAFE_P2', to: 'CAFE_P3', type: 'open' },
-  { id: 'e_cafep1_cafe1', from: 'CAFE_P1', to: 'CAFE1', type: 'curtain' },
-  { id: 'e_cafep3_cafe4', from: 'CAFE_P3', to: 'CAFE4', type: 'locked_door' },
+  { id: 'e_cafep3_cafe4', from: 'CAFE_P3', to: 'CAFE4', type: 'locked_door' }, // 冷凍庫唯一出入口！
 
-  { id: 'e_clb3_cafe1', from: 'CLB3', to: 'CAFE1', type: 'locked_door' },
   { id: 'e_sw1_cafe2', from: 'SW1', to: 'CAFE2', type: 'door' },
   { id: 'e_sw2_cafe3', from: 'SW2', to: 'CAFE3', type: 'door' },
   { id: 'e_cafe1_2', from: 'CAFE1', to: 'CAFE2', type: 'open' },
   { id: 'e_cafe2_3', from: 'CAFE2', to: 'CAFE3', type: 'open' },
   { id: 'e_cafe4_5', from: 'CAFE4', to: 'CAFE5', type: 'open' },
   { id: 'e_cafe5_6', from: 'CAFE5', to: 'CAFE6', type: 'open' },
-  { id: 'e_cafe1_4', from: 'CAFE1', to: 'CAFE4', type: 'open' },
-  { id: 'e_cafe2_5', from: 'CAFE2', to: 'CAFE5', type: 'open' },
-  { id: 'e_cafe3_6', from: 'CAFE3', to: 'CAFE6', type: 'open' },
-  { id: 'e_cafe6_gym4', from: 'CAFE6', to: 'GYM4', type: 'door' },
+  { id: 'e_cafe1_4', from: 'CAFE1', to: 'CAFE4', type: 'curtain' }, // 室內廚房隔簾：隔開用餐區與廚房！
+  { id: 'e_cafe2_5', from: 'CAFE2', to: 'CAFE5', type: 'curtain' }, // 室內廚房隔簾
+  { id: 'e_cafe3_6', from: 'CAFE3', to: 'CAFE6', type: 'curtain' }, // 室內廚房隔簾
 
-  // ===== 中南大體育館 + 舞台幕後 + 教務檔案密室 =====
+  // ===== 中南大體育館(內含球場隔網簾) + 舞台幕後 + 教務檔案密室 =====
   { id: 'e_sc1_gym1', from: 'SC1', to: 'GYM1', type: 'door' },
   { id: 'e_sc3_gym3', from: 'SC3', to: 'GYM3', type: 'door' },
-  { id: 'e_gym1_2', from: 'GYM1', to: 'GYM2', type: 'open' },
+  { id: 'e_gym1_2', from: 'GYM1', to: 'GYM2', type: 'curtain' }, // 室內隔網簾：西看台區與主球場視線分離！
   { id: 'e_gym2_3', from: 'GYM2', to: 'GYM3', type: 'open' },
-  { id: 'e_gym4_5', from: 'GYM4', to: 'GYM5', type: 'open' },
+  { id: 'e_gym4_5', from: 'GYM4', to: 'GYM5', type: 'curtain' }, // 室內隔網簾
   { id: 'e_gym5_6', from: 'GYM5', to: 'GYM6', type: 'open' },
   { id: 'e_gym1_4', from: 'GYM1', to: 'GYM4', type: 'open' },
   { id: 'e_gym2_5', from: 'GYM2', to: 'GYM5', type: 'open' },
@@ -566,28 +548,25 @@ export const EDGES = [
   { id: 'e_arcv1_2', from: 'ARC_V1', to: 'ARC_V2', type: 'open' },
   { id: 'e_arcv2_se1', from: 'ARC_V2', to: 'SE1', type: 'curtain' },
 
-  // ===== 東南高塔圖書館 + 密林書架迷宮 + 東南暗巷迴廊 =====
+  // ===== 東南高塔圖書館(內含書架簾) + 單口密林書架迷宮 + 東南暗巷迴廊 =====
   { id: 'e_eg7_lib1', from: 'EG7', to: 'LIB1', type: 'door' },
   { id: 'e_ev1_lib3', from: 'EV1', to: 'LIB3', type: 'locked_door' },
-  { id: 'e_arc2_lib5', from: 'ARC2', to: 'LIB5', type: 'door' },
 
   { id: 'e_lib1_2', from: 'LIB1', to: 'LIB2', type: 'open' },
   { id: 'e_lib3_4', from: 'LIB3', to: 'LIB4', type: 'open' },
   { id: 'e_lib5_6', from: 'LIB5', to: 'LIB6', type: 'open' },
   { id: 'e_lib1_3', from: 'LIB1', to: 'LIB3', type: 'open' },
   { id: 'e_lib2_4', from: 'LIB2', to: 'LIB4', type: 'open' },
-  { id: 'e_lib3_5', from: 'LIB3', to: 'LIB5', type: 'open' },
-  { id: 'e_lib4_6', from: 'LIB4', to: 'LIB6', type: 'open' },
+  { id: 'e_lib3_5', from: 'LIB3', to: 'LIB5', type: 'curtain' }, // 室內書架隔簾：隔開圖書館南北廳！
+  { id: 'e_lib4_6', from: 'LIB4', to: 'LIB6', type: 'curtain' }, // 室內書架隔簾
 
-  { id: 'e_lib2_s1', from: 'LIB2', to: 'LIB_S1', type: 'curtain' },
-  { id: 'e_lib4_s2', from: 'LIB4', to: 'LIB_S2', type: 'curtain' },
-  { id: 'e_lib6_s4', from: 'LIB6', to: 'LIB_S4', type: 'locked_door' },
+  { id: 'e_lib2_s1', from: 'LIB2', to: 'LIB_S1', type: 'curtain' }, // 密林書架迷宮唯一出入口！
   { id: 'e_libs1_2', from: 'LIB_S1', to: 'LIB_S2', type: 'open' },
   { id: 'e_libs2_3', from: 'LIB_S2', to: 'LIB_S3', type: 'open' },
   { id: 'e_libs3_4', from: 'LIB_S3', to: 'LIB_S4', type: 'open' },
 
   { id: 'e_lib5_se1', from: 'LIB5', to: 'SE1', type: 'door' },
-  { id: 'e_libs4_se4', from: 'LIB_S4', to: 'SE4', type: 'curtain' },
+  { id: 'e_lib6_se3', from: 'LIB6', to: 'SE3', type: 'locked_door' },
   { id: 'e_se1_2', from: 'SE1', to: 'SE2', type: 'open' },
   { id: 'e_se2_3', from: 'SE2', to: 'SE3', type: 'open' },
   { id: 'e_se3_4', from: 'SE3', to: 'SE4', type: 'open' }

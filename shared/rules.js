@@ -179,9 +179,9 @@ export function validatePath(startId, pathNodes, maxSteps, canPassLocked = true)
 }
 
 /**
- * 官方第二版簡化區域視線（p.18 & p.21）：
- * 「宿管可以看到目前所在房間、庭院或整段走廊中的所有目標；
- *   視線無法穿透任何門、牆壁或布簾。」
+ * 官方第二版簡化區域視線（p.18 & p.21）＋大房間室內布簾隔間：
+ * 「宿管可以看到目前所在房間、庭院或整段走廊中，未被布簾／門隔開的所有目標；
+ *   視線無法穿透任何門、牆壁或布簾（包含大型區塊內部的隔間布簾）。」
  */
 export function computeGuardVision(guardNodeId) {
   const startNode = NODE_BY_ID[guardNodeId];
@@ -189,11 +189,19 @@ export function computeGuardVision(guardNodeId) {
 
   const baseZone = startNode.zone;
   const visibleZones = new Set([baseZone]);
-  const visibleNodes = new Set();
+  const visibleNodes = new Set([guardNodeId]);
 
-  for (const node of NODES) {
-    if (node.zone === baseZone) {
-      visibleNodes.add(node.id);
+  const queue = [guardNodeId];
+  while (queue.length > 0) {
+    const curr = queue.shift();
+    for (const edge of ADJACENCY[curr] || []) {
+      if (edge.type !== 'open') continue;
+      const nextNode = NODE_BY_ID[edge.to];
+      if (!nextNode || nextNode.zone !== baseZone) continue;
+      if (!visibleNodes.has(edge.to)) {
+        visibleNodes.add(edge.to);
+        queue.push(edge.to);
+      }
     }
   }
   return { visibleZones, visibleNodes };
