@@ -4,6 +4,8 @@ import {
   ADJACENCY,
   EDGES,
   KEYS,
+  MAP_WIDTH,
+  NODE_BY_ID,
   NODES,
   ZONES
 } from '../shared/mapData.js';
@@ -41,10 +43,10 @@ test('Grand 146-node Campus Map is fully connected and all 6 colored keys are re
   }
 });
 
-test('Balanced mission pairing ensures long cross-campus routes (>= 28 steps round trip)', () => {
-  const game = new DormCurfewGame('BAL146', { rng: fixedRng([0.11, 0.37, 0.73, 0.19, 0.89, 0.53, 0.27, 0.63]) });
+test('Balanced mission pairing guarantees cross-half Key<->Wish separation (>=9 steps & >=half map width) and long round trips', () => {
+  const game = new DormCurfewGame('BAL148', { rng: fixedRng([0.11, 0.37, 0.73, 0.19, 0.89, 0.53, 0.27, 0.63]) });
   game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
-  for (let i = 1; i <= 4; i++) {
+  for (let i = 1; i <= 6; i++) {
     game.addPlayer({ id: `s${i}`, name: `學生${i}`, preferredRole: 'student' });
   }
   assert.equal(game.startGame('g1').ok, true);
@@ -53,7 +55,13 @@ test('Balanced mission pairing ensures long cross-campus routes (>= 28 steps rou
     const p1 = findShortestPath(s.dormNodeId, s.keyNodeId, false);
     const p2 = findShortestPath(s.keyNodeId, s.wishNodeId, true);
     const p3 = findShortestPath(s.wishNodeId, s.dormNodeId, true);
-    const total = (p1.length - 1) + (p2.length - 1) + (p3.length - 1);
+    const d2 = p2.length - 1;
+    const total = (p1.length - 1) + d2 + (p3.length - 1);
+    const kn = NODE_BY_ID[s.keyNodeId];
+    const wn = NODE_BY_ID[s.wishNodeId];
+    const px = Math.hypot(kn.x - wn.x, kn.y - wn.y);
+    assert.ok(d2 >= 9, `Student ${s.name} Key->Wish too close (${d2} steps)`);
+    assert.ok(px >= MAP_WIDTH / 2, `Student ${s.name} Key->Wish pixel span too close (${px.toFixed(0)}px)`);
     assert.ok(total >= 28, `Student ${s.name} route too short (${total} steps)`);
   }
 });

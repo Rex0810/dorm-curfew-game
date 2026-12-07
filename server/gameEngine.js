@@ -2,6 +2,7 @@ import {
   ADJACENCY,
   KEY_BY_ID,
   KEYS,
+  MAP_WIDTH,
   NODE_BY_ID,
   NODES,
   PATROL_CARD_BY_ID,
@@ -39,6 +40,49 @@ function shuffle(arr, rng) {
 function createId(prefix, rng) {
   return `${prefix}_${Math.floor(rng() * 1e9).toString(36)}`;
 }
+
+// Precompute all valid 6-to-6 cross-half (Key <-> Wish) matchings once:
+// Every pair MUST be >= 9 shortest steps AND >= half the map width (1100px) apart!
+const MIN_KEY_WISH_STEPS = 9;
+const MIN_KEY_WISH_PX = Math.round(MAP_WIDTH / 2);
+
+const CROSS_HALF_MISSION_MATCHINGS = (() => {
+  const n = KEYS.length;
+  const distSteps = Array.from({ length: n }, (_, ki) =>
+    WISHES.map((w) => {
+      const p = findShortestPath(KEYS[ki].nodeId, w.nodeId, true);
+      return p ? p.length - 1 : 0;
+    })
+  );
+  const distPx = Array.from({ length: n }, (_, ki) => {
+    const kn = NODE_BY_ID[KEYS[ki].nodeId];
+    return WISHES.map((w) => {
+      const wn = NODE_BY_ID[w.nodeId];
+      return kn && wn ? Math.hypot(kn.x - wn.x, kn.y - wn.y) : 0;
+    });
+  });
+
+  const validMatchings = [];
+  const usedW = new Array(n).fill(false);
+  const cur = new Array(n);
+
+  const dfs = (ki) => {
+    if (ki === n) {
+      validMatchings.push(cur.map((wi, idx) => ({ key: KEYS[idx], wish: WISHES[wi] })));
+      return;
+    }
+    for (let wi = 0; wi < n; wi++) {
+      if (usedW[wi]) continue;
+      if (distSteps[ki][wi] < MIN_KEY_WISH_STEPS || distPx[ki][wi] < MIN_KEY_WISH_PX) continue;
+      usedW[wi] = true;
+      cur[ki] = wi;
+      dfs(ki + 1);
+      usedW[wi] = false;
+    }
+  };
+  dfs(0);
+  return validMatchings;
+})();
 
 export class DormCurfewGame {
   constructor(roomCode, options = {}) {
@@ -416,49 +460,56 @@ export class DormCurfewGame {
   }
 
   /**
-   * 智慧跨區配對「寢室 ↔ 顏色鑰匙 ↔ 違禁品」：
-   * 確保每位學生的最短來回總步數至少達 26–35 步（正常潛行約 8–10 回合勝出），
-   * 同時保留每局不同的隨機變化！
+   * 智慧跨半張地圖配對「寢室 ↔ 顏色鑰匙 ↔ 違禁品」：
+   * 1. 先從預先計算的「全體跨半圖 6-to-6 完美配對池」隨機抽選，100% 保證每把鑰匙與對應違禁品
+   *    距離至少 ≥ 9 步且直線跨距 ≥ 半張地圖（1100px），絕不會開在隔壁！
+   * 2. 再為所有學生寢室指派任務，兼顧每位學生的總來回步數公平（≥ 30 步）與每局變化性！
    */
   _selectBalancedMissions(dormNodes) {
-    const remKeys = shuffle(KEYS, this.rng);
-    const remWishes = shuffle(WISHES, this.rng);
+    const basePairs =
+      CROSS_HALF_MISSION_MATCHINGS.length > 0
+        ? shuffle(
+            CROSS_HALF_MISSION_MATCHINGS[Math.floor(this.rng() * CROSS_HALF_MISSION_MATCHINGS.length)],
+            this.rng
+          )
+        : KEYS.map((key, idx) => ({ key, wish: WISHES[idx] }));
+
+    const count = dormNodes.length;
+    const remPairs = [...basePairs];
     const keysPool = [];
     const wishesPool = [];
 
     for (const dorm of dormNodes) {
-      let bestPair = null;
+      let bestIdx = 0;
       let bestScore = -1;
-      const goodPairs = [];
+      const goodIndices = [];
 
-      for (let ki = 0; ki < remKeys.length; ki++) {
-        const k = remKeys[ki];
-        const p1 = findShortestPath(dorm.id, k.nodeId, false);
-        if (!p1) continue;
+      for (let pi = 0; pi < remPairs.length; pi++) {
+        const { key, wish } = remPairs[pi];
+        const p1 = findShortestPath(dorm.id, key.nodeId, false);
+        const p2 = findShortestPath(key.nodeId, wish.nodeId, true);
+        const p3 = findShortestPath(wish.nodeId, dorm.id, true);
+        if (!p1 || !p2 || !p3) continue;
         const d1 = p1.length - 1;
-        for (let wi = 0; wi < remWishes.length; wi++) {
-          const w = remWishes[wi];
-          const p2 = findShortestPath(k.nodeId, w.nodeId, true);
-          const p3 = findShortestPath(w.nodeId, dorm.id, true);
-          if (!p2 || !p3) continue;
-          const total = d1 + (p2.length - 1) + (p3.length - 1);
-          if (total >= 31 && total <= 42) {
-            goodPairs.push({ ki, wi, total });
-          }
-          if (total > bestScore) {
-            bestScore = total;
-            bestPair = { ki, wi, total };
-          }
+        const d2 = p2.length - 1;
+        const d3 = p3.length - 1;
+        const total = d1 + d2 + d3;
+        if (total >= 30 && total <= 44 && d1 >= 5 && d3 >= 6) {
+          goodIndices.push(pi);
+        }
+        if (total > bestScore) {
+          bestScore = total;
+          bestIdx = pi;
         }
       }
 
-      const chosen =
-        goodPairs.length > 0
-          ? goodPairs[Math.floor(this.rng() * goodPairs.length)]
-          : bestPair || { ki: 0, wi: 0 };
-
-      keysPool.push(remKeys.splice(chosen.ki, 1)[0]);
-      wishesPool.push(remWishes.splice(chosen.wi, 1)[0]);
+      const chosenIdx =
+        goodIndices.length > 0
+          ? goodIndices[Math.floor(this.rng() * goodIndices.length)]
+          : bestIdx;
+      const chosen = remPairs.splice(chosenIdx, 1)[0];
+      keysPool.push(chosen.key);
+      wishesPool.push(chosen.wish);
     }
 
     return { keysPool, wishesPool };
@@ -905,7 +956,18 @@ export class DormCurfewGame {
 
     guard.chaseUnlocked = false;
     if (guard.activeRouteNodes && guard.activeRouteNodes.length > 0) {
-      guard.returningToRoute = !guard.activeRouteNodes.includes(guard.nodeId);
+      const endHexNode = guard.activeRouteNodes[guard.activeRouteNodes.length - 1];
+      if (guard.nodeId === endHexNode) {
+        // Already standing at the end hexagon (e.g. finished a chase on the hub): complete route so next card can be picked!
+        guard.lastCompletedRouteNodes = [...guard.activeRouteNodes];
+        guard.activePathCardId = null;
+        guard.activeRouteName = null;
+        guard.activeRouteColor = null;
+        guard.activeRouteNodes = [];
+        guard.returningToRoute = false;
+      } else {
+        guard.returningToRoute = !guard.activeRouteNodes.includes(guard.nodeId);
+      }
     } else {
       guard.returningToRoute = false;
     }
