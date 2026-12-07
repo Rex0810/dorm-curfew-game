@@ -124,8 +124,8 @@ export class MapRenderer {
     this.onNodeClick = onNodeClick;
 
     this.vb = { x: 0, y: 0, w: MAP_WIDTH, h: MAP_HEIGHT };
-    this.minW = 500;
-    this.maxW = MAP_WIDTH * 1.06;
+    this.minW = 580;
+    this.maxW = MAP_WIDTH * 1.05;
 
     this.svg = el('svg', {
       viewBox: `0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`,
@@ -404,27 +404,27 @@ export class MapRenderer {
 
       // Large High-Contrast Room Title Pill
       const labelText = isLit ? `🔦 ${z.name}` : z.name;
-      const pillW = Math.min(z.rect.w - 14, labelText.length * 16 + 22);
+      const pillW = Math.min(z.rect.w - 14, labelText.length * 17 + 26);
       zoneLayer.appendChild(
         el('rect', {
           x: z.rect.x + 8,
           y: z.rect.y + 8,
           width: pillW,
-          height: 28,
-          rx: 8,
-          fill: isLit ? 'rgba(120, 53, 15, 0.92)' : 'rgba(7, 12, 24, 0.82)',
-          stroke: isLit ? 'rgba(251,191,36,0.85)' : 'rgba(148,163,184,0.32)',
-          'stroke-width': 1.4
+          height: 30,
+          rx: 9,
+          fill: isLit ? 'rgba(120, 53, 15, 0.92)' : 'rgba(7, 12, 24, 0.84)',
+          stroke: isLit ? 'rgba(251,191,36,0.85)' : 'rgba(148,163,184,0.34)',
+          'stroke-width': 1.6
         })
       );
       zoneLayer.appendChild(
         el(
           'text',
           {
-            x: z.rect.x + 17,
-            y: z.rect.y + 27,
+            x: z.rect.x + 18,
+            y: z.rect.y + 29,
             fill: isLit ? '#fef08a' : '#f1f5f9',
-            'font-size': 16,
+            'font-size': 17.5,
             'font-weight': 800
           },
           labelText

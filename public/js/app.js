@@ -262,6 +262,9 @@ function handleStateUpdate(nextState) {
     // Show Secret Mission Card popup once on fresh game start so student immediately knows their Key & Contraband!
     if (!client.shownIntroMissionRound && nextState.round === 1 && nextState.studentSubTurn === 1) {
       client.shownIntroMissionRound = true;
+      if (window.innerWidth < 820 && selfStudent.nodeId) {
+        renderer.focusOnNode(selfStudent.nodeId, 1080);
+      }
       openMissionModal(selfStudent);
     }
   } else {
@@ -1346,10 +1349,10 @@ $('btn-focus-me').addEventListener('click', () => {
   if (!s) return;
   if (s.selfTeam === 'student') {
     const me = s.students.find((st) => st.id === s.selfId);
-    if (me?.nodeId) renderer.focusOnNode(me.nodeId, 820);
+    if (me?.nodeId) renderer.focusOnNode(me.nodeId, 1080);
   } else if (s.selfTeam === 'guard') {
     const g = s.guards.find((x) => x.id === client.activeGuardId) || s.guards[0];
-    if (g?.nodeId) renderer.focusOnNode(g.nodeId, 860);
+    if (g?.nodeId) renderer.focusOnNode(g.nodeId, 1140);
   }
 });
 $('btn-zoom-in').addEventListener('click', () => renderer.zoom(0.8));

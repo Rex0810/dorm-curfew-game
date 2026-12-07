@@ -411,7 +411,7 @@ export class DormCurfewGame {
           const p3 = findShortestPath(w.nodeId, dorm.id, true);
           if (!p2 || !p3) continue;
           const total = d1 + (p2.length - 1) + (p3.length - 1);
-          if (total >= 26 && total <= 36) {
+          if (total >= 31 && total <= 42) {
             goodPairs.push({ ki, wi, total });
           }
           if (total > bestScore) {
