@@ -30,6 +30,9 @@ const client = {
   // UI state
   lastLogCount: 0,
   chatList: [],
+  activeChatChannel: 'all', // 'all' | 'team'
+  unreadChat: { all: 0, team: 0 },
+  showSoundAuras: true,
   dismissedGameOver: false,
   shownIntroMissionRound: false,
   autoReconnecting: false,
@@ -196,10 +199,18 @@ function connectAndSend(firstMessage) {
     }
 
     if (msg.type === 'chat') {
-      client.chatList.push(msg);
+      const ch = msg.channel === 'team' ? 'team' : 'all';
+      client.chatList.push({ ...msg, channel: ch });
+      const drawerClosed = $('side-drawer').classList.contains('hidden');
+      const chatTabHidden = $('drawer-content-chat').classList.contains('hidden');
+      const viewingThisChannel = !drawerClosed && !chatTabHidden && client.activeChatChannel === ch;
+      if (!viewingThisChannel && msg.fromId !== client.playerId) {
+        client.unreadChat[ch] = (client.unreadChat[ch] || 0) + 1;
+      }
       renderChat();
-      if ($('side-drawer').classList.contains('hidden')) {
-        showToast(`💬 ${msg.from}：${msg.text}`);
+      if (drawerClosed && msg.fromId !== client.playerId) {
+        const teamTag = ch === 'team' ? (msg.team === 'guard' ? '🔒[宿管密頻]' : '🔒[學生密頻]') : '💬[全體]';
+        showToast(`${teamTag} ${msg.from}：${msg.text}`);
       }
       return;
     }
@@ -270,6 +281,9 @@ function handleStateUpdate(nextState) {
     client.lastPlayedReplayId = null;
     client.dismissedGameOver = false;
     client.shownIntroMissionRound = false;
+    client.activeChatChannel = 'all';
+    client.unreadChat = { all: 0, team: 0 };
+    client.chatList = client.chatList.filter((m) => m.channel !== 'team');
     $('mission-modal').classList.add('hidden');
     showScreen('lobby');
     renderLobby();
@@ -1117,6 +1131,13 @@ function renderGame() {
   $('btn-replay-guard').classList.toggle('hidden', !hasAnyReplay);
   $('btn-replay-guard').title = s.phase === 'finished' ? '全場全員軌跡回放' : '重播上輪宿管巡邏';
 
+  const auraBtn = $('btn-toggle-auras');
+  if (auraBtn) {
+    const showAuraCtrl = s.selfTeam === 'student' && s.phase !== 'finished';
+    auraBtn.classList.toggle('hidden', !showAuraCtrl);
+    auraBtn.classList.toggle('active', client.showSoundAuras);
+  }
+
   const interaction = computeMapInteraction(s, selfStudent);
   renderer.render(s, interaction, client.replayOverlay);
 
@@ -1124,6 +1145,7 @@ function renderGame() {
   renderActionDock(s, selfStudent);
   renderLogs(s);
   renderPlayerStatus(s);
+  renderChat();
 
   const showOver = s.phase === 'finished' && !client.dismissedGameOver;
   $('gameover-modal').classList.toggle('hidden', !showOver);
@@ -1277,7 +1299,35 @@ function renderStatusBanner(s, selfStudent) {
       s.phase === 'student_turn'
         ? `⏳ 等待偷溜學生潛行（已鎖定 ${submittedCount}/${s.students.length}）`
         : '🔦 輪到宿管巡邏！點擊格子移動，手電筒箭頭顯示面向方位！';
-    banner.innerHTML = `<span>${msg}</span><span>🎯 抓捕目標 ${s.guardCaptureTarget} 次</span>`;
+
+    const stepChips = (s.students || [])
+      .map((st) => {
+        let info = '尚未移動';
+        let chipCls = '';
+        if (st.lastSteps !== null && st.lastSteps !== undefined) {
+          const mod = st.lastNoiseMod ?? 0;
+          const modStr = mod >= 0 ? `+${mod}` : `${mod}`;
+          info = `${st.lastSteps}步(噪音${modStr})`;
+          if (st.caught) chipCls = ' chip-caught';
+          else if (st.lastSteps >= 5) chipCls = ' chip-run';
+          else if (st.lastSteps === 0) chipCls = ' chip-still';
+        }
+        return `<span class="step-chip${chipCls}"><i class="s-dot" style="background:${st.color}"></i><strong>${escapeHtml(st.name)}</strong> ${info}${st.caught ? '🚨' : ''}</span>`;
+      })
+      .join('');
+
+    banner.innerHTML = `
+      <div class="guard-banner-wrap">
+        <div class="guard-banner-top">
+          <span>${msg}</span>
+          <span>🎯 抓捕目標 ${s.guardCaptureTarget} 次</span>
+        </div>
+        <div class="guard-step-intel">
+          <span class="step-intel-label">👣 學生上回步數：</span>
+          ${stepChips}
+        </div>
+      </div>
+    `;
   } else {
     banner.innerHTML = `<span>🌙 午夜宵禁大作戰</span>`;
   }
@@ -1291,8 +1341,13 @@ function computeMapInteraction(s, selfStudent) {
     fakeNoiseTargets: new Set(),
     selectedFakeNoiseNodeId: client.selectedFakeNodeId,
     activeGuardId: client.activeGuardId,
-    previewRoute: client.previewPathCard
+    previewRoute: client.previewPathCard,
+    studentNoiseAura: null,
+    guardListenAuras: []
   };
+
+  let auraOriginNodeId = null;
+  let auraNoiseMod = -3;
 
   if (s.phase === 'student_turn' && selfStudent && !selfStudent.submitted) {
     const hasExtraStep = client.useBlessing && selfStudent.blessing?.id === 'extra_step';
@@ -1302,6 +1357,12 @@ function computeMapInteraction(s, selfStudent) {
     const remSteps = maxSteps - (currentPath.length - 1);
 
     interaction.plannedPath = currentPath;
+
+    const plannedSteps = currentPath.length - 1;
+    const plannedSpeed = getSpeedForSteps(plannedSteps, hasExtraStep);
+    const extraQuiet = client.useBlessing && selfStudent.blessing?.id === 'quiet_shift' ? -1 : 0;
+    auraOriginNodeId = endNode;
+    auraNoiseMod = (plannedSpeed?.noiseMod ?? -3) + extraQuiet;
 
     if (client.useBlessing && selfStudent.blessing?.id === 'fake_noise') {
       const targets = new Set();
@@ -1314,6 +1375,9 @@ function computeMapInteraction(s, selfStudent) {
     } else if (remSteps > 0) {
       interaction.reachablePrimary = getReachableNodes(endNode, remSteps, selfStudent.hasKey);
     }
+  } else if (selfStudent) {
+    auraOriginNodeId = selfStudent.nodeId;
+    auraNoiseMod = selfStudent.lastNoiseMod ?? -3;
   } else if (s.phase === 'guard_turn' && s.selfTeam === 'guard') {
     const activeGuard = s.guards.find(
       (g) => g.id === client.activeGuardId && g.controllerId === s.selfId && !g.finishedTurn
@@ -1321,6 +1385,56 @@ function computeMapInteraction(s, selfStudent) {
     if (activeGuard && activeGuard.legalMoves) {
       interaction.reachablePrimary = activeGuard.legalMoves.walk || {};
       interaction.reachableSecondary = activeGuard.legalMoves.run || {};
+    }
+  }
+
+  // Compute Student Noise Aura & Guard Listening Auras (visible to students when toggled ON!)
+  if (selfStudent && client.showSoundAuras && s.phase !== 'finished' && auraOriginNodeId) {
+    const maxNoiseDist = Math.max(0, 6 + auraNoiseMod);
+    const minNoiseDist = Math.max(0, 1 + auraNoiseMod);
+    const noiseNodes = maxNoiseDist > 0 ? getReachableNodes(auraOriginNodeId, maxNoiseDist, true) : {};
+
+    const guardRisks = [];
+    for (const g of s.guards || []) {
+      const gDist = noiseNodes[g.nodeId];
+      if (gDist > 0 && gDist <= maxNoiseDist) {
+        const minDieNeeded = Math.max(1, gDist - auraNoiseMod);
+        const chancePct = Math.min(100, Math.max(0, Math.round(((7 - minDieNeeded) / 6) * 100)));
+        if (chancePct > 0) {
+          guardRisks.push({
+            guardId: g.id,
+            guardName: g.name,
+            guardNodeId: g.nodeId,
+            dist: gDist,
+            chancePct
+          });
+        }
+      }
+    }
+
+    interaction.studentNoiseAura = {
+      originNodeId: auraOriginNodeId,
+      maxDist: maxNoiseDist,
+      minDist: minNoiseDist,
+      noiseMod: auraNoiseMod,
+      nodes: noiseNodes,
+      guardRisks
+    };
+
+    // Guard Listening Auras relative to this student's current/planned noise modifier!
+    for (const g of s.guards || []) {
+      const listenNodes = maxNoiseDist > 0 ? getReachableNodes(g.nodeId, maxNoiseDist, true) : {};
+      const distToStudent = listenNodes[auraOriginNodeId];
+      interaction.guardListenAuras.push({
+        guardId: g.id,
+        guardName: g.name,
+        color: g.color,
+        nodeId: g.nodeId,
+        maxDist: maxNoiseDist,
+        nodes: listenNodes,
+        disabledByRun: s.phase === 'guard_turn' && Boolean(g.ranThisTurn),
+        hitsStudent: Boolean(distToStudent && distToStudent > 0)
+      });
     }
   }
 
@@ -1841,30 +1955,88 @@ function renderPlayerStatus(s) {
     .join('');
 
   const studentCards = s.students
-    .map(
-      (st) => `
+    .map((st) => {
+      let lastMoveTxt = '尚未移動';
+      if (st.lastSteps !== null && st.lastSteps !== undefined) {
+        const mod = st.lastNoiseMod ?? 0;
+        const modStr = mod >= 0 ? `+${mod}` : `${mod}`;
+        lastMoveTxt = `${st.lastSpeedName || ''} ${st.lastSteps}步（噪音${modStr}）`;
+      }
+      return `
       <div class="log-entry" style="border-left-color:${st.color}">
         <strong>${escapeHtml(st.name)}</strong>${st.id === s.selfId ? ' (你)' : ''}
         ｜${st.caught ? '🚨 被抓回房中' : st.visible ? '❗ 現形中' : '🌙 隱藏中'}
-        ｜上回：${st.lastSpeedName || '尚未移動'}
+        ｜上回：${lastMoveTxt}
         ｜被抓 ${st.timesCaught} 次
-      </div>`
-    )
+      </div>`;
+    })
     .join('');
 
   elBox.innerHTML = guardCards + studentCards;
 }
 
 function renderChat() {
+  const s = client.state;
+  const selfTeam = s?.selfTeam || null;
+  const canTeamChat = Boolean(selfTeam && s?.phase !== 'lobby');
+
+  if (!canTeamChat && client.activeChatChannel === 'team') {
+    client.activeChatChannel = 'all';
+  }
+
+  const chAllBtn = $('btn-chat-ch-all');
+  const chTeamBtn = $('btn-chat-ch-team');
+  const unreadDot = $('chat-unread-dot');
+  const chatInput = $('chat-input');
+
+  const teamLabel = selfTeam === 'guard' ? '🔦 宿管密頻' : selfTeam === 'student' ? '🌙 學生密頻' : '🔒 陣營密頻';
+  const allUnread = client.unreadChat.all || 0;
+  const teamUnread = client.unreadChat.team || 0;
+
+  if (chAllBtn) {
+    chAllBtn.textContent = `🌐 全體頻道${allUnread > 0 ? ` (${allUnread})` : ''}`;
+    chAllBtn.classList.toggle('active', client.activeChatChannel === 'all');
+  }
+  if (chTeamBtn) {
+    chTeamBtn.disabled = !canTeamChat;
+    chTeamBtn.textContent = `${teamLabel}${teamUnread > 0 ? ` (${teamUnread})` : ''}`;
+    chTeamBtn.classList.toggle('active', client.activeChatChannel === 'team');
+    chTeamBtn.classList.toggle('team-channel-guard', selfTeam === 'guard');
+    chTeamBtn.classList.toggle('team-channel-student', selfTeam === 'student');
+  }
+  if (unreadDot) {
+    unreadDot.classList.toggle('hidden', allUnread + teamUnread === 0);
+  }
+  if (chatInput) {
+    chatInput.placeholder =
+      client.activeChatChannel === 'team'
+        ? `傳送至「${teamLabel}」（僅同陣營可見）…`
+        : '傳送至「🌐 全體頻道」（所有人可見）…';
+  }
+
   const box = $('chat-messages');
-  box.innerHTML = client.chatList
-    .map(
-      (m) => `
-      <div class="chat-bubble">
-        <span class="chat-sender">${escapeHtml(m.from)}</span>
+  const filtered = client.chatList.filter((m) => (m.channel || 'all') === client.activeChatChannel);
+  if (filtered.length === 0) {
+    box.innerHTML =
+      client.activeChatChannel === 'team'
+        ? `<div class="chat-empty">🔒 目前「${teamLabel}」尚無訊息<br/>在這裡溝通戰術，敵對陣營絕對看不到！</div>`
+        : `<div class="chat-empty">🌐 目前全體頻道尚無訊息<br/>可在此與所有玩家互動喊話！</div>`;
+    return;
+  }
+
+  box.innerHTML = filtered
+    .map((m) => {
+      const isTeam = m.channel === 'team';
+      const cls = isTeam ? `chat-bubble team-msg${m.team === 'guard' ? ' guard-msg' : ''}` : 'chat-bubble';
+      const badge = isTeam
+        ? `<span class="chat-ch-badge">${m.team === 'guard' ? '🔦宿管' : '🌙學生'}</span>`
+        : '';
+      return `
+      <div class="${cls}">
+        ${badge}<span class="chat-sender">${escapeHtml(m.from)}</span>
         <span>${escapeHtml(m.text)}</span>
-      </div>`
-    )
+      </div>`;
+    })
     .join('');
   box.scrollTop = box.scrollHeight;
 }
@@ -2003,6 +2175,11 @@ $('btn-focus-me').addEventListener('click', () => {
     if (g?.nodeId) renderer.focusOnNode(g.nodeId, 1140);
   }
 });
+$('btn-toggle-auras')?.addEventListener('click', () => {
+  client.showSoundAuras = !client.showSoundAuras;
+  showToast(client.showSoundAuras ? '📡 已開啟噪音與宿管監聽光環' : '📡 已隱藏噪音與監聽光環');
+  renderGame();
+});
 $('btn-zoom-in').addEventListener('click', () => renderer.zoom(0.8));
 $('btn-zoom-out').addEventListener('click', () => renderer.zoom(1.25));
 $('btn-zoom-reset').addEventListener('click', () => renderer.resetZoom());
@@ -2031,9 +2208,16 @@ $('mission-modal').addEventListener('click', (e) => {
 });
 
 // Drawer Toggle & Tabs
+const clearCurrentChatUnread = () => {
+  if (!$('side-drawer').classList.contains('hidden') && !$('drawer-content-chat').classList.contains('hidden')) {
+    client.unreadChat[client.activeChatChannel] = 0;
+    renderChat();
+  }
+};
 const toggleDrawer = (open) => {
   $('side-drawer').classList.toggle('hidden', !open);
   $('drawer-backdrop').classList.toggle('hidden', !open);
+  if (open) clearCurrentChatUnread();
 };
 $('btn-toggle-drawer').addEventListener('click', () => toggleDrawer(true));
 $('btn-close-drawer').addEventListener('click', () => toggleDrawer(false));
@@ -2046,18 +2230,30 @@ document.querySelectorAll('.drawer-tab').forEach((tab) => {
     for (const k of ['logs', 'players', 'chat']) {
       $(`drawer-content-${k}`).classList.toggle('hidden', k !== key);
     }
+    if (key === 'chat') clearCurrentChatUnread();
+  });
+});
+
+document.querySelectorAll('.chat-channel-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (btn.disabled) return;
+    client.activeChatChannel = btn.dataset.channel === 'team' ? 'team' : 'all';
+    client.unreadChat[client.activeChatChannel] = 0;
+    renderChat();
   });
 });
 
 document.querySelectorAll('.emote-btn').forEach((btn) => {
-  btn.addEventListener('click', () => send({ type: 'chat', text: btn.dataset.text }));
+  btn.addEventListener('click', () =>
+    send({ type: 'chat', channel: client.activeChatChannel, text: btn.dataset.text })
+  );
 });
 
 $('chat-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const txt = $('chat-input').value.trim();
   if (!txt) return;
-  send({ type: 'chat', text: txt });
+  send({ type: 'chat', channel: client.activeChatChannel, text: txt });
   $('chat-input').value = '';
 });
 

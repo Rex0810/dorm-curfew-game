@@ -296,7 +296,9 @@ export class MapRenderer {
       reachableSecondary = {},
       fakeNoiseTargets = new Set(),
       selectedFakeNoiseNodeId = null,
-      activeGuardId = null
+      activeGuardId = null,
+      studentNoiseAura = null,
+      guardListenAuras = []
     } = interaction || {};
 
     const selfStudent = state.students?.find((s) => s.id === state.selfId) || null;
@@ -314,6 +316,18 @@ export class MapRenderer {
     beamGrad.appendChild(el('stop', { offset: '0%', 'stop-color': '#fbbf24', 'stop-opacity': '0.62' }));
     beamGrad.appendChild(el('stop', { offset: '100%', 'stop-color': '#fbbf24', 'stop-opacity': '0' }));
     defs.appendChild(beamGrad);
+
+    const sNoiseGrad = el('radialGradient', { id: 'studentNoiseGrad', cx: '50%', cy: '50%', r: '50%' });
+    sNoiseGrad.appendChild(el('stop', { offset: '0%', 'stop-color': '#38bdf8', 'stop-opacity': '0.28' }));
+    sNoiseGrad.appendChild(el('stop', { offset: '70%', 'stop-color': '#38bdf8', 'stop-opacity': '0.12' }));
+    sNoiseGrad.appendChild(el('stop', { offset: '100%', 'stop-color': '#38bdf8', 'stop-opacity': '0.02' }));
+    defs.appendChild(sNoiseGrad);
+
+    const gListenGrad = el('radialGradient', { id: 'guardListenGrad', cx: '50%', cy: '50%', r: '50%' });
+    gListenGrad.appendChild(el('stop', { offset: '0%', 'stop-color': '#fb7185', 'stop-opacity': '0.26' }));
+    gListenGrad.appendChild(el('stop', { offset: '72%', 'stop-color': '#f59e0b', 'stop-opacity': '0.13' }));
+    gListenGrad.appendChild(el('stop', { offset: '100%', 'stop-color': '#fb7185', 'stop-opacity': '0.02' }));
+    defs.appendChild(gListenGrad);
 
     for (const z of Object.values(ZONES)) {
       if (!z.image) continue;
@@ -467,6 +481,243 @@ export class MapRenderer {
       );
     }
     this.svg.appendChild(zoneLayer);
+
+    // 2.5 Sound & Listening Auras (Student Noise Aura + Guard Listening Aura)
+    const auraLayer = el('g', { 'pointer-events': 'none' });
+    const auraOverlayPins = el('g', { 'pointer-events': 'none' });
+
+    const computeAuraRadius = (centerNd, nodesMap) => {
+      if (!centerNd || !nodesMap) return 0;
+      const dists = [];
+      for (const [nid, stepD] of Object.entries(nodesMap)) {
+        if (stepD <= 0) continue;
+        const nd = NODE_BY_ID[nid];
+        if (nd) dists.push(Math.hypot(nd.x - centerNd.x, nd.y - centerNd.y));
+      }
+      if (dists.length === 0) return 80;
+      dists.sort((a, b) => a - b);
+      // Use 85th percentile distance so the circular visual aura matches the real graph envelope cleanly
+      const idx = Math.min(dists.length - 1, Math.floor(dists.length * 0.85));
+      return Math.max(95, Math.min(680, Math.round(dists[idx] + 24)));
+    };
+
+    if (!replayOverlay && state.phase !== 'finished') {
+      // (A) Guard Listening Auras (Visible to Students!)
+      for (const ga of guardListenAuras || []) {
+        const gNd = NODE_BY_ID[ga.nodeId];
+        if (!gNd) continue;
+        if (ga.disabledByRun) continue;
+        const radius = computeAuraRadius(gNd, ga.nodes);
+        if (ga.maxDist <= 0 || radius <= 0) continue;
+
+        auraLayer.appendChild(
+          el('circle', {
+            cx: gNd.x,
+            cy: gNd.y,
+            r: radius,
+            fill: 'url(#guardListenGrad)',
+            stroke: ga.hitsStudent ? '#f43f5e' : '#fb923c',
+            'stroke-width': ga.hitsStudent ? 4 : 2.8,
+            'stroke-dasharray': '14 9',
+            opacity: ga.hitsStudent ? 0.92 : 0.7
+          })
+        );
+        if (radius > 160) {
+          auraLayer.appendChild(
+            el('circle', {
+              cx: gNd.x,
+              cy: gNd.y,
+              r: Math.round(radius * 0.56),
+              fill: 'none',
+              stroke: 'rgba(251, 146, 60, 0.35)',
+              'stroke-width': 2,
+              'stroke-dasharray': '7 7'
+            })
+          );
+        }
+
+        // Subtle node-level listening danger rings so exact graph steps are crystal clear!
+        for (const [nid, stepD] of Object.entries(ga.nodes || {})) {
+          if (stepD <= 0) continue;
+          const nd = NODE_BY_ID[nid];
+          if (!nd) continue;
+          auraLayer.appendChild(
+            el('circle', {
+              cx: nd.x,
+              cy: nd.y,
+              r: 31,
+              fill: 'rgba(251, 113, 133, 0.11)',
+              stroke: 'rgba(251, 113, 133, 0.42)',
+              'stroke-width': 1.8
+            })
+          );
+        }
+
+        const gTag = `👂 ${ga.guardName}監聽 ${ga.maxDist}格`;
+        const gTagW = Math.max(122, gTag.length * 14 + 18);
+        const tagY = Math.min(MAP_HEIGHT - 36, gNd.y + radius - 14);
+        auraOverlayPins.appendChild(
+          el('rect', {
+            x: gNd.x - gTagW / 2,
+            y: tagY,
+            width: gTagW,
+            height: 24,
+            rx: 8,
+            fill: ga.hitsStudent ? 'rgba(159, 18, 57, 0.92)' : 'rgba(124, 45, 18, 0.86)',
+            stroke: ga.hitsStudent ? '#fda4af' : '#fdba74',
+            'stroke-width': 1.8
+          })
+        );
+        auraOverlayPins.appendChild(
+          el(
+            'text',
+            {
+              x: gNd.x,
+              y: tagY + 17,
+              'text-anchor': 'middle',
+              fill: '#fff7ed',
+              'font-size': 13.5,
+              'font-weight': 800
+            },
+            gTag
+          )
+        );
+      }
+
+      // (B) Student's Own Noise Propagation Aura
+      if (studentNoiseAura && studentNoiseAura.maxDist > 0) {
+        const sNd = NODE_BY_ID[studentNoiseAura.originNodeId];
+        if (sNd) {
+          const radius = computeAuraRadius(sNd, studentNoiseAura.nodes);
+          const hasRisk = (studentNoiseAura.guardRisks || []).length > 0;
+          auraLayer.appendChild(
+            el('circle', {
+              cx: sNd.x,
+              cy: sNd.y,
+              r: radius,
+              fill: 'url(#studentNoiseGrad)',
+              stroke: hasRisk ? '#38bdf8' : '#7dd3fc',
+              'stroke-width': 3.2,
+              'stroke-dasharray': '10 6',
+              opacity: 0.88
+            })
+          );
+          if (radius > 150) {
+            auraLayer.appendChild(
+              el('circle', {
+                cx: sNd.x,
+                cy: sNd.y,
+                r: Math.round(radius * 0.55),
+                fill: 'none',
+                stroke: 'rgba(56, 189, 248, 0.36)',
+                'stroke-width': 2,
+                'stroke-dasharray': '6 6'
+              })
+            );
+          }
+
+          // Exact graph-step noise reach rings on nodes
+          for (const [nid, stepD] of Object.entries(studentNoiseAura.nodes || {})) {
+            if (stepD <= 0) continue;
+            const nd = NODE_BY_ID[nid];
+            if (!nd) continue;
+            const guaranteed = stepD <= studentNoiseAura.minDist;
+            auraLayer.appendChild(
+              el('circle', {
+                cx: nd.x,
+                cy: nd.y,
+                r: 28,
+                fill: guaranteed ? 'rgba(244, 63, 94, 0.16)' : 'rgba(56, 189, 248, 0.14)',
+                stroke: guaranteed ? 'rgba(251, 113, 133, 0.65)' : 'rgba(56, 189, 248, 0.5)',
+                'stroke-width': guaranteed ? 2.4 : 1.8
+              })
+            );
+          }
+
+          const sTag = `🔊 你的噪音最遠 ${studentNoiseAura.maxDist}格`;
+          const sTagW = Math.max(132, sTag.length * 14 + 18);
+          const sTagY = Math.max(18, sNd.y - radius - 10);
+          auraOverlayPins.appendChild(
+            el('rect', {
+              x: sNd.x - sTagW / 2,
+              y: sTagY,
+              width: sTagW,
+              height: 25,
+              rx: 8,
+              fill: 'rgba(12, 74, 110, 0.9)',
+              stroke: '#7dd3fc',
+              'stroke-width': 1.8
+            })
+          );
+          auraOverlayPins.appendChild(
+            el(
+              'text',
+              {
+                x: sNd.x,
+                y: sTagY + 17,
+                'text-anchor': 'middle',
+                fill: '#e0f2fe',
+                'font-size': 13.5,
+                'font-weight': 800
+              },
+              sTag
+            )
+          );
+
+          // Warning arcs to any guard currently inside student's noise range!
+          for (const risk of studentNoiseAura.guardRisks || []) {
+            const gNd = NODE_BY_ID[risk.guardNodeId];
+            if (!gNd) continue;
+            auraOverlayPins.appendChild(
+              el('line', {
+                x1: sNd.x,
+                y1: sNd.y,
+                x2: gNd.x,
+                y2: gNd.y,
+                stroke: risk.chancePct >= 100 ? '#f43f5e' : '#fbbf24',
+                'stroke-width': 4,
+                'stroke-dasharray': '10 7',
+                opacity: 0.85
+              })
+            );
+            const mx = (sNd.x + gNd.x) / 2;
+            const my = (sNd.y + gNd.y) / 2;
+            const rText =
+              risk.chancePct >= 100
+                ? `🚨 距${risk.guardName}${risk.dist}格・必被聽見！`
+                : `⚠️ 距${risk.guardName}${risk.dist}格・${risk.chancePct}%被聽見`;
+            const rw = Math.max(150, rText.length * 14.5 + 20);
+            auraOverlayPins.appendChild(
+              el('rect', {
+                x: mx - rw / 2,
+                y: my - 15,
+                width: rw,
+                height: 28,
+                rx: 9,
+                fill: risk.chancePct >= 100 ? '#9f1239' : '#78350f',
+                stroke: risk.chancePct >= 100 ? '#fda4af' : '#fde047',
+                'stroke-width': 2.2
+              })
+            );
+            auraOverlayPins.appendChild(
+              el(
+                'text',
+                {
+                  x: mx,
+                  y: my + 4,
+                  'text-anchor': 'middle',
+                  fill: '#ffffff',
+                  'font-size': 14,
+                  'font-weight': 900
+                },
+                rText
+              )
+            );
+          }
+        }
+      }
+    }
+    this.svg.appendChild(auraLayer);
 
     // 3. Edges (Corridor Lines, Doors, Locked Doors, Curtains)
     const edgeLayer = el('g');
@@ -1045,6 +1296,7 @@ export class MapRenderer {
       nodeLayer.appendChild(g);
     }
     this.svg.appendChild(nodeLayer);
+    this.svg.appendChild(auraOverlayPins);
     this.svg.appendChild(objectivePinLayer);
 
     // 6. Vanished Tokens, Noise Tokens & Animated Hearing Sonar Wave

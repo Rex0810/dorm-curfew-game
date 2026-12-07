@@ -130,7 +130,7 @@
         <div class="hud-right">
           <button id="btn-toggle-sound" class="icon-btn" title="音效開關">🔊</button>
           <button id="btn-open-rules-game" class="icon-btn" title="規則說明">❓</button>
-          <button id="btn-toggle-drawer" class="icon-btn" title="戰況與聊天">💬</button>
+          <button id="btn-toggle-drawer" class="icon-btn icon-btn-chat" title="戰況與聊天">💬<span id="chat-unread-dot" class="unread-dot hidden"></span></button>
         </div>
       </header>
 
@@ -169,6 +169,7 @@
 
         <!-- Floating Map Controls -->
         <div class="map-floating-controls">
+          <button id="btn-toggle-auras" class="map-ctrl-btn active hidden" title="開關噪音與宿管監聽光環">📡</button>
           <button id="btn-replay-guard" class="map-ctrl-btn hidden" title="重播上輪宿管巡邏">🎬</button>
           <button id="btn-focus-me" class="map-ctrl-btn" title="聚焦自己">🎯</button>
           <button id="btn-zoom-in" class="map-ctrl-btn" title="放大">＋</button>
@@ -179,9 +180,9 @@
         <!-- Compact Legend -->
         <div class="map-legend">
           <span class="legend-item"><i class="dot dot-vision"></i>宿管視線</span>
-          <span class="legend-item"><i class="dot dot-door-locked"></i>上鎖門🔒</span>
           <span class="legend-item"><i class="dot dot-curtain"></i>布簾(擋視線)</span>
-          <span class="legend-item"><i class="dot dot-noise"></i>噪音🔊</span>
+          <span class="legend-item"><i class="dot dot-student-aura"></i>你的噪音</span>
+          <span class="legend-item"><i class="dot dot-guard-aura"></i>宿管監聽</span>
         </div>
       </main>
 
@@ -202,6 +203,10 @@
         <div class="drawer-content" id="drawer-content-logs"></div>
         <div class="drawer-content hidden" id="drawer-content-players"></div>
         <div class="drawer-content hidden" id="drawer-content-chat">
+          <div class="chat-channel-bar">
+            <button type="button" class="chat-channel-btn active" data-channel="all" id="btn-chat-ch-all">🌐 全體頻道</button>
+            <button type="button" class="chat-channel-btn" data-channel="team" id="btn-chat-ch-team">🔒 陣營密頻</button>
+          </div>
           <div id="chat-messages" class="chat-messages"></div>
           <div class="quick-emotes">
             <button class="emote-btn" data-text="噓…安靜點！🤫">🤫 安靜</button>
@@ -210,7 +215,7 @@
             <button class="emote-btn" data-text="這波穩了 😎">😎 穩了</button>
           </div>
           <form id="chat-form" class="chat-form">
-            <input id="chat-input" type="text" maxlength="80" placeholder="輸入訊息…" autocomplete="off" />
+            <input id="chat-input" type="text" maxlength="80" placeholder="傳送至全體頻道…" autocomplete="off" />
             <button type="submit" class="btn btn-primary btn-sm">送出</button>
           </form>
         </div>

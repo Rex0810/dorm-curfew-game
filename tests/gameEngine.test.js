@@ -155,11 +155,20 @@ test('Unique colored keys & locked door restriction on 148-node asymmetric map',
 
   assert.equal(game.submitStudentMove('s1', { path: ['WN3', 'SNK4'] }).ok, false);
 
-  // Move to own red key KW2 via WN1 -> KW1 -> KW2 (2 steps)
+  // Move to own red key KW2 via WN1 -> KW1 -> KW2 (2 steps, Sneak noiseMod -2)
   s1.nodeId = 'WN1';
   assert.equal(game.submitStudentMove('s1', { path: ['WN1', 'KW1', 'KW2'] }).ok, true);
   assert.equal(game.submitStudentMove('s2', { path: [s2.nodeId] }).ok, true);
   assert.equal(s1.hasKey, true);
+
+  // Guard view must see each student's lastSteps and lastNoiseMod (for deduction!)
+  const guardView = game.getStateForPlayer('g1');
+  const gViewS1 = guardView.students.find((st) => st.id === 's1');
+  const gViewS2 = guardView.students.find((st) => st.id === 's2');
+  assert.equal(gViewS1.lastSteps, 2);
+  assert.equal(gViewS1.lastNoiseMod, -2);
+  assert.equal(gViewS2.lastSteps, 0);
+  assert.equal(gViewS2.lastNoiseMod, -3);
 
   // Now student can traverse locked_door WN3 -> SNK4
   game.phase = 'student_turn';

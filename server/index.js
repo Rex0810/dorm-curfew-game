@@ -371,9 +371,34 @@ wss.on('connection', (ws) => {
       const player = game.players.get(ws.playerId);
       const text = String(msg.text || '').trim().slice(0, 80);
       if (!player || !text) return;
+
+      const channel = msg.channel === 'team' ? 'team' : 'all';
+      if (channel === 'team') {
+        if (game.phase === 'lobby' || !player.team) {
+          return sendJson(ws, { type: 'error', message: '開局分配陣營後才能使用陣營頻道' });
+        }
+        const payload = {
+          type: 'chat',
+          channel: 'team',
+          from: player.name,
+          fromId: player.id,
+          team: player.team,
+          text,
+          ts: Date.now()
+        };
+        for (const [pid, sock] of room.sockets.entries()) {
+          if (game.players.get(pid)?.team === player.team) {
+            sendJson(sock, payload);
+          }
+        }
+        return;
+      }
+
       broadcastEvent(ws.roomCode, {
         type: 'chat',
+        channel: 'all',
         from: player.name,
+        fromId: player.id,
         team: game.phase === 'lobby' ? null : player.team,
         text,
         ts: Date.now()

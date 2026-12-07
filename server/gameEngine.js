@@ -164,6 +164,7 @@ export class DormCurfewGame {
       pendingMove: null,
       lastNoiseRoll: null,
       lastNoiseMod: -3,
+      lastSteps: null,
       lastSpeedCode: null,
       lastSpeedName: null,
       history: []
@@ -412,6 +413,7 @@ export class DormCurfewGame {
       sp.pendingMove = null;
       sp.lastNoiseRoll = null;
       sp.lastNoiseMod = -3;
+      sp.lastSteps = null;
       sp.lastSpeedCode = null;
       sp.lastSpeedName = null;
       sp.history = [{ round: 0, nodeId: dorm.id, event: '起始寢室' }];
@@ -679,10 +681,11 @@ export class DormCurfewGame {
       }
 
       if (bumpedAndCaught) {
+        s.lastSteps = bumpedStepIdx;
         s.lastSpeedCode = move.speed.code;
         s.lastSpeedName = `${move.speed.name}(被抓)`;
         s.lastNoiseMod = move.speed.noiseMod;
-        speedSummaries.push(`${s.name}：撞見宿管🚨`);
+        speedSummaries.push(`${s.name}：${bumpedStepIdx}步・撞見宿管🚨`);
         studentReplayMoves.push({
           id: s.id,
           name: s.name,
@@ -701,7 +704,9 @@ export class DormCurfewGame {
       }
 
       const endNode = move.path[move.path.length - 1];
+      const movedSteps = move.path.length - 1;
       s.nodeId = endNode;
+      s.lastSteps = movedSteps;
       s.lastSpeedCode = move.speed.code;
       s.lastSpeedName = move.speed.name;
       s.lastNoiseMod = move.speed.noiseMod;
@@ -776,7 +781,9 @@ export class DormCurfewGame {
         event: eventLabel
       });
 
-      speedSummaries.push(`${s.name}：${move.speed.name}(${move.speed.code})`);
+      const dispMod = move.speed.noiseMod + (s.activeQuietShift ? -1 : 0);
+      const dispModStr = dispMod >= 0 ? `+${dispMod}` : `${dispMod}`;
+      speedSummaries.push(`${s.name}：${move.speed.name} ${movedSteps}步(噪音${dispModStr})`);
 
       // Victory check
       const escapedNow = !s.caught && s.hasKey && s.hasWish && s.nodeId === s.dormNodeId;
@@ -1520,6 +1527,9 @@ export class DormCurfewGame {
       p.hasKey = false;
       p.hasWish = false;
       p.timesCaught = 0;
+      p.lastSteps = null;
+      p.lastSpeedCode = null;
+      p.lastSpeedName = null;
       p.blessing = null;
       p.history = [];
     }
@@ -1552,6 +1562,8 @@ export class DormCurfewGame {
         caught: s.caught,
         submitted: Boolean(s.pendingMove),
         timesCaught: s.timesCaught,
+        lastSteps: s.lastSteps,
+        lastNoiseMod: s.lastSteps === null ? null : s.lastNoiseMod + (s.activeQuietShift ? -1 : 0),
         lastSpeedCode: s.lastSpeedCode,
         lastSpeedName: s.lastSpeedName,
         nodeId: canSeePosition ? s.nodeId : null,
