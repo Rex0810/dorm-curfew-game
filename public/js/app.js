@@ -640,21 +640,117 @@ function renderGame() {
     $('gameover-reason').textContent = s.winner.reason;
     $('btn-back-lobby').classList.toggle('hidden', s.hostPlayerId !== s.selfId);
 
-    const sum = $('gameover-summary');
-    sum.innerHTML = s.students
-      .map((st) => {
-        const k = KEY_BY_ID[st.keyId];
-        const w = WISH_BY_ID[st.wishId];
-        const pos = NODE_BY_ID[st.nodeId]?.label || '?';
-        return `<div>
-          <strong style="color:${st.color}">${escapeHtml(st.name)}</strong>（${pos}）
-          ｜<span style="color:${k?.color || '#fff'}">${k?.name || '鑰匙'}</span> ${st.hasKey ? '✅' : '❌'}
+    $('gameover-summary').innerHTML = renderGameOverSummary(s);
+  }
+}
+
+function getGuardPerformanceTag(stats, isMvp) {
+  if (isMvp) return { label: '👑 本場MVP', cls: 'mvp' };
+  if (stats.captures >= 2) return { label: '🚨 頭號捕手', cls: 'capture' };
+  if (stats.spots >= 2) return { label: '👁️ 鷹眼哨兵', cls: 'spot' };
+  if (stats.noisesHeard >= 2) return { label: '👂 順風耳', cls: 'hear' };
+  if (stats.runTurns > stats.walkTurns) return { label: '🏃 疾風追擊', cls: 'run' };
+  return { label: '🛡️ 穩健巡邏', cls: 'steady' };
+}
+
+function renderGameOverSummary(s) {
+  const guards = s.guards || [];
+  const scores = guards.map((g) => {
+    const st = g.stats || {};
+    return (st.captures || 0) * 10 + (st.spots || 0) * 4 + (st.noisesHeard || 0) * 2 + (st.routesCompleted || 0) * 2;
+  });
+  const maxScore = Math.max(0, ...scores);
+  const topCount = maxScore > 0 ? scores.filter((v) => v === maxScore).length : 0;
+
+  const guardCardsHtml = guards
+    .map((g, idx) => {
+      const st = g.stats || {
+        captures: 0,
+        spots: 0,
+        noisesHeard: 0,
+        totalSteps: 0,
+        walkTurns: 0,
+        runTurns: 0,
+        listenRolls: 0,
+        listenSum: 0,
+        routesCompleted: 0
+      };
+      const isMvp = maxScore > 0 && topCount === 1 && scores[idx] === maxScore;
+      const tag = getGuardPerformanceTag(st, isMvp);
+      const ctrlName = g.controllerName || s.players?.find((p) => p.id === g.controllerId)?.name || '未知';
+      const avgListen = st.listenRolls > 0 ? `均骰 ${(st.listenSum / st.listenRolls).toFixed(1)}` : '未聽聲';
+      const turnSummary = `步${st.walkTurns}/跑${st.runTurns}回`;
+      const blessText = g.blessing
+        ? `${g.blessing.icon} ${escapeHtml(g.blessing.name)}（${g.blessing.used ? '已用' : '未用'}）`
+        : '無祝福卡';
+      const routeText = s.guardPatrolMode === 'path_cards' ? `｜🗺️ 完成 ${st.routesCompleted} 路線` : '';
+
+      return `
+        <div class="guard-report-card${isMvp ? ' is-mvp' : ''}" style="--guard-accent:${g.color}">
+          <div class="guard-report-head">
+            <img class="guard-report-avatar" src="${g.avatar}" alt="${escapeHtml(g.name)}" />
+            <div class="guard-report-identity">
+              <div class="guard-report-name">${escapeHtml(g.name)}</div>
+              <div class="guard-report-ctrl">操控：${escapeHtml(ctrlName)}</div>
+            </div>
+            <span class="guard-report-tag tag-${tag.cls}">${tag.label}</span>
+          </div>
+          <div class="guard-report-stats">
+            <div class="stat-cell">
+              <span class="stat-label">🚨 抓捕</span>
+              <strong class="stat-val">${st.captures} 次</strong>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">🔦 發現</span>
+              <strong class="stat-val">${st.spots} 次</strong>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">👂 聽聲</span>
+              <strong class="stat-val">${st.noisesHeard} 聲</strong>
+              <span class="stat-sub">${avgListen}</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">👣 移動</span>
+              <strong class="stat-val">${st.totalSteps} 步</strong>
+              <span class="stat-sub">${turnSummary}</span>
+            </div>
+          </div>
+          <div class="guard-report-foot">${blessText}${routeText}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const winnerIds = new Set((s.winner?.winners || []).map((w) => w.id));
+  const studentRowsHtml = (s.students || [])
+    .map((st) => {
+      const k = KEY_BY_ID[st.keyId];
+      const w = WISH_BY_ID[st.wishId];
+      const pos = NODE_BY_ID[st.nodeId]?.label || '?';
+      const isWinner = s.winner?.team === 'student' && winnerIds.has(st.id);
+      return `<div class="student-report-row${isWinner ? ' is-winner' : ''}">
+        <div>
+          ${isWinner ? '🏆 ' : ''}<strong style="color:${st.color}">${escapeHtml(st.name)}</strong>（${pos}）
+        </div>
+        <div class="student-report-meta">
+          <span style="color:${k?.color || '#fff'}">${k?.name || '鑰匙'}</span> ${st.hasKey ? '✅' : '❌'}
           ｜${w?.icon || ''}${w?.itemName || '違禁品'} ${st.hasWish ? '✅' : '❌'}
           ｜被抓 ${st.timesCaught} 次
-        </div>`;
-      })
-      .join('');
-  }
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  return `
+    <div class="gameover-section">
+      <div class="gameover-section-title">🔦 宿管雙人成果表（總教官 vs 值班舍監）</div>
+      <div class="guard-report-grid">${guardCardsHtml}</div>
+    </div>
+    <div class="gameover-section">
+      <div class="gameover-section-title">🌙 偷溜學生任務結算</div>
+      <div class="student-report-list">${studentRowsHtml}</div>
+    </div>
+  `;
 }
 
 function renderStatusBanner(s, selfStudent) {

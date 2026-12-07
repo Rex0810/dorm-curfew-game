@@ -197,3 +197,63 @@ test('Official Path Cards Mode works end-to-end on 146-node grand campus', () =>
     assert.ok(botGame.round <= MAX_ROUNDS);
   }
 });
+
+test('Game over exposes chief and warden performance stats regardless of which team wins', () => {
+  // 1) Guard victory path
+  const gWin = new DormCurfewGame('STAT_G', { rng: fixedRng([0.2, 0.7, 0.4, 0.8]) });
+  gWin.addPlayer({ id: 'g1', name: '教官玩家', preferredRole: 'guard' });
+  gWin.addPlayer({ id: 'g2', name: '舍監玩家', preferredRole: 'guard' });
+  gWin.addPlayer({ id: 's1', name: '學生A', preferredRole: 'student' });
+  gWin.addPlayer({ id: 's2', name: '學生B', preferredRole: 'student' });
+  assert.equal(gWin.startGame('g1').ok, true);
+
+  // Mid-game stats should not be exposed yet
+  const midState = gWin.getStateForPlayer('s1');
+  assert.equal(midState.guards[0].stats, null);
+
+  // Force guard_turn and test chief spotting (pauses on NH6) -> capturing (reaches NH5)
+  gWin.phase = 'guard_turn';
+  gWin.guardCaptureTarget = 1;
+  const chiefCtrl = gWin.guards.find((g) => g.id === 'chief').controllerId;
+  const wardenCtrl = gWin.guards.find((g) => g.id === 'warden').controllerId;
+  const s1 = gWin.players.get('s1');
+  s1.nodeId = 'NH5'; // inside hall_nw
+  const step1 = gWin.moveGuardStep(chiefCtrl, { guardId: 'chief', targetNodeId: 'NH5' });
+  assert.equal(step1.ok, true);
+  assert.equal(step1.spottedEvents.length, 1); // spotted on NH6, paused before capture
+  const step2 = gWin.moveGuardStep(chiefCtrl, { guardId: 'chief', targetNodeId: 'NH5' });
+  assert.equal(step2.ok, true);
+  assert.equal(step2.gameOver, true);
+
+  assert.equal(gWin.phase, 'finished');
+  assert.equal(gWin.winner.team, 'guard');
+  const finGuardState = gWin.getStateForPlayer('s1');
+  const chief = finGuardState.guards.find((g) => g.id === 'chief');
+  const warden = finGuardState.guards.find((g) => g.id === 'warden');
+  assert.equal(chief.controllerName, gWin.players.get(chiefCtrl).name);
+  assert.equal(warden.controllerName, gWin.players.get(wardenCtrl).name);
+  assert.equal(chief.stats.captures, 1);
+  assert.equal(chief.stats.spots, 1); // spotted s1 on NH6 before capturing on NH5
+  assert.equal(chief.stats.totalSteps, 3);
+  assert.equal(chief.stats.walkTurns, 1);
+
+  // 2) Student victory path
+  const sWin = new DormCurfewGame('STAT_S', { rng: fixedRng([0.9, 0.3, 0.6, 0.1]) });
+  sWin.addPlayer({ id: 'g1', name: '單人宿管', preferredRole: 'guard' });
+  sWin.addPlayer({ id: 's1', name: '飛毛腿', preferredRole: 'student' });
+  assert.equal(sWin.startGame('g1').ok, true);
+
+  const runner = sWin.players.get('s1');
+  runner.hasKey = true;
+  runner.hasWish = true;
+  runner.nodeId = runner.dormNodeId;
+  assert.equal(sWin.submitStudentMove('s1', { path: [runner.dormNodeId] }).ok, true);
+  assert.equal(sWin.phase, 'finished');
+  assert.equal(sWin.winner.team, 'student');
+
+  const finStudentState = sWin.getStateForPlayer('g1');
+  for (const g of finStudentState.guards) {
+    assert.ok(g.stats && typeof g.stats.captures === 'number');
+    assert.equal(g.controllerName, '單人宿管');
+  }
+});

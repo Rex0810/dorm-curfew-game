@@ -269,8 +269,49 @@ export class DormCurfewGame {
 
     this.availablePathCardIds = PATROL_PATH_CARDS.map((c) => c.id);
 
+    const createGuard = ({ id, name, badge, avatar, color, controllerId, nodeId, facingAngle, blessing, patrolHint }) => ({
+      id,
+      name,
+      badge,
+      avatar,
+      color,
+      controllerId,
+      nodeId,
+      facingAngle,
+      stepsUsed: 0,
+      extraStepActive: false,
+      rerollActive: false,
+      keenShiftActive: false,
+      ranThisTurn: false,
+      listening: true,
+      lastListenRoll: null,
+      finishedTurn: false,
+      turnPath: [nodeId],
+      turnEvents: [],
+      activePathCardId: null,
+      activeRouteName: null,
+      activeRouteColor: null,
+      activeRouteNodes: [],
+      lastCompletedRouteNodes: null,
+      chaseUnlocked: false,
+      returningToRoute: false,
+      blessing: { ...blessing, used: false },
+      patrolHint,
+      stats: {
+        captures: 0,
+        spots: 0,
+        noisesHeard: 0,
+        totalSteps: 0,
+        walkTurns: 0,
+        runTurns: 0,
+        listenRolls: 0,
+        listenSum: 0,
+        routesCompleted: 0
+      }
+    });
+
     this.guards = [
-      {
+      createGuard({
         id: 'chief',
         name: '總教官',
         badge: '教',
@@ -279,27 +320,10 @@ export class DormCurfewGame {
         controllerId: chiefController,
         nodeId: 'OFFICE_W',
         facingAngle: -90, // Facing North toward NH6 hallway
-        stepsUsed: 0,
-        extraStepActive: false,
-        rerollActive: false,
-        keenShiftActive: false,
-        ranThisTurn: false,
-        listening: true,
-        lastListenRoll: null,
-        finishedTurn: false,
-        turnPath: ['OFFICE_W'],
-        turnEvents: [],
-        activePathCardId: null,
-        activeRouteName: null,
-        activeRouteColor: null,
-        activeRouteNodes: [],
-        lastCompletedRouteNodes: null,
-        chaseUnlocked: false,
-        returningToRoute: false,
-        blessing: { ...guardBlessPool[0], used: false },
+        blessing: guardBlessPool[0],
         patrolHint: PATROL_HINTS.chief
-      },
-      {
+      }),
+      createGuard({
         id: 'warden',
         name: '值班舍監',
         badge: '監',
@@ -308,26 +332,9 @@ export class DormCurfewGame {
         controllerId: wardenController,
         nodeId: 'OFFICE_E',
         facingAngle: 90, // Facing South toward Courtyard
-        stepsUsed: 0,
-        extraStepActive: false,
-        rerollActive: false,
-        keenShiftActive: false,
-        ranThisTurn: false,
-        listening: true,
-        lastListenRoll: null,
-        finishedTurn: false,
-        turnPath: ['OFFICE_E'],
-        turnEvents: [],
-        activePathCardId: null,
-        activeRouteName: null,
-        activeRouteColor: null,
-        activeRouteNodes: [],
-        lastCompletedRouteNodes: null,
-        chaseUnlocked: false,
-        returningToRoute: false,
-        blessing: { ...guardBlessPool[1 % guardBlessPool.length], used: false },
+        blessing: guardBlessPool[1 % guardBlessPool.length],
         patrolHint: PATROL_HINTS.warden
-      }
+      })
     ];
 
     // Smartly pair (Dorm, Colored Key, Contraband Wish) so EVERY student gets a fair 26–35 step cross-campus adventure (8–10 rounds!)
@@ -622,6 +629,11 @@ export class DormCurfewGame {
           s.visible = true;
           this.vanishedTokens = this.vanishedTokens.filter((v) => v.studentId !== s.id);
           if (!wasVisible) {
+            for (const g of this.guards) {
+              if (computeGuardVision(g.nodeId).visibleNodes.has(endNode)) {
+                g.stats.spots += 1;
+              }
+            }
             this.addLog(`🔦 ${s.name} 進入宿管視線（${NODE_BY_ID[endNode].label}）！`, 'alert');
           }
         } else {
@@ -695,6 +707,7 @@ export class DormCurfewGame {
             const dist = spath.length - 1;
             if (dist > 0 && dist <= noiseDist) {
               s.lastNoiseRoll.heard = true;
+              g.stats.noisesHeard += 1;
               const markerNodeId = spath[1]; // Official p.19: next to the guard along shortest route!
               this.noiseTokens.push({
                 id: createId('noi', this.rng),
@@ -1064,6 +1077,7 @@ export class DormCurfewGame {
       guard.facingAngle = computeFacingAngle(a, b, guard.facingAngle);
       guard.nodeId = b;
       guard.stepsUsed += 1;
+      guard.stats.totalSteps += 1;
       if (!guard.turnPath) guard.turnPath = [a];
       guard.turnPath.push(b);
       if (guard.stepsUsed > walkMax) {
@@ -1087,6 +1101,7 @@ export class DormCurfewGame {
           guard.activeRouteNodes = [];
           guard.returningToRoute = false;
           completedRouteHex = true;
+          guard.stats.routesCompleted += 1;
           this.addLog(`⬡ ${guard.name} 抵達「${finishedName}」終點！請選取下一張路徑卡繼續巡邏`);
         }
       }
@@ -1100,6 +1115,7 @@ export class DormCurfewGame {
           guard.turnEvents.push({ stepIndex: guard.turnPath.length - 1, type: 'captured', text: `🚨 抓獲 ${s.name}！` });
         } else if (!s.visible && vision.visibleNodes.has(s.nodeId)) {
           s.visible = true;
+          guard.stats.spots += 1;
           this.vanishedTokens = this.vanishedTokens.filter((v) => v.studentId !== s.id);
           spottedEvents.push({ name: s.name, nodeLabel: NODE_BY_ID[s.nodeId].label });
           guard.turnEvents.push({ stepIndex: guard.turnPath.length - 1, type: 'spotted', text: `🔦 發現 ${s.name}！` });
@@ -1146,6 +1162,10 @@ export class DormCurfewGame {
     }
 
     for (const g of targets) {
+      if (!g.finishedTurn) {
+        if (g.ranThisTurn) g.stats.runTurns += 1;
+        else g.stats.walkTurns += 1;
+      }
       g.finishedTurn = true;
       g.listening = !g.ranThisTurn;
     }
@@ -1161,6 +1181,7 @@ export class DormCurfewGame {
 
   _captureStudent(guard, student, reasonText) {
     this.guardCaptureScore += 1;
+    guard.stats.captures += 1;
     student.timesCaught += 1;
     const lostWish = student.hasWish;
     student.hasWish = false; // Official p.18: loses secret wish, KEEPS key!
@@ -1183,6 +1204,13 @@ export class DormCurfewGame {
 
   _checkGuardWin() {
     if (this.guardCaptureScore >= this.guardCaptureTarget) {
+      for (const g of this.guards) {
+        if (!g.finishedTurn && g.stepsUsed > 0) {
+          if (g.ranThisTurn) g.stats.runTurns += 1;
+          else g.stats.walkTurns += 1;
+          g.finishedTurn = true;
+        }
+      }
       this.phase = 'finished';
       this.winner = {
         team: 'guard',
@@ -1225,6 +1253,8 @@ export class DormCurfewGame {
         }
       }
       const guardHearing = die + (g.keenShiftActive ? 1 : 0);
+      g.stats.listenRolls += 1;
+      g.stats.listenSum += guardHearing;
       g.lastListenRoll = { die, rerolledFrom, bonus: g.keenShiftActive ? 1 : 0, total: guardHearing };
 
       let heardCount = 0;
@@ -1237,6 +1267,7 @@ export class DormCurfewGame {
         const dist = spath.length - 1;
         if (dist > 0 && dist <= threshold) {
           heardCount++;
+          g.stats.noisesHeard += 1;
           this.noiseTokens.push({
             id: createId('noi', this.rng),
             nodeId: spath[1],
@@ -1422,6 +1453,8 @@ export class DormCurfewGame {
               ? this._computeGuardLegalMoves(g)
               : { walk: {}, run: {} },
           blessing: isGuardViewer ? g.blessing : null,
+          stats: isFinished ? { ...g.stats } : null,
+          controllerName: this.players.get(g.controllerId)?.name || '',
           patrolHint: g.patrolHint
         };
       }),
