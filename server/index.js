@@ -213,6 +213,20 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (type === 'host_assign_role') {
+      const res = game.hostAssignRole(ws.playerId, msg.targetPlayerId, msg.role);
+      if (!res.ok) return sendJson(ws, { type: 'error', message: res.error });
+      broadcastRoomState(ws.roomCode);
+      return;
+    }
+
+    if (type === 'host_randomize_roles') {
+      const res = game.hostRandomizeRoles(ws.playerId);
+      if (!res.ok) return sendJson(ws, { type: 'error', message: res.error });
+      broadcastRoomState(ws.roomCode);
+      return;
+    }
+
     if (type === 'add_bot') {
       if (ws.playerId !== game.hostPlayerId) {
         return sendJson(ws, { type: 'error', message: '只有房主可以新增電腦玩家' });

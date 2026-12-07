@@ -29,7 +29,12 @@ const client = {
   lastLogCount: 0,
   chatList: [],
   dismissedGameOver: false,
-  shownIntroMissionRound: false
+  shownIntroMissionRound: false,
+
+  // Replay animation state
+  lastPlayedReplayId: null,
+  replayCancelFn: null,
+  replayOverlay: null
 };
 
 const renderer = new MapRenderer($('map-svg-wrapper'), {
@@ -224,6 +229,8 @@ function handleStateUpdate(nextState) {
     prevState.studentSubTurn !== nextState.studentSubTurn;
 
   if (nextState.phase === 'lobby') {
+    stopReplayAnimation();
+    client.lastPlayedReplayId = null;
     client.dismissedGameOver = false;
     client.shownIntroMissionRound = false;
     $('mission-modal').classList.add('hidden');
@@ -276,6 +283,188 @@ function handleStateUpdate(nextState) {
   }
 
   renderGame();
+
+  // Trigger smooth Guard Movement & Hearing Wave Replay Animation at the end of every Guard turn!
+  if (
+    nextState.lastGuardReplay &&
+    nextState.lastGuardReplay.id !== client.lastPlayedReplayId &&
+    (nextState.phase === 'student_turn' || nextState.phase === 'finished')
+  ) {
+    client.lastPlayedReplayId = nextState.lastGuardReplay.id;
+    playGuardReplay(nextState.lastGuardReplay);
+  }
+}
+
+// ========================
+// Animated Guard Turn & Hearing Wave Replay
+// ========================
+function stopReplayAnimation() {
+  if (client.replayCancelFn) {
+    client.replayCancelFn();
+    client.replayCancelFn = null;
+  }
+  client.replayOverlay = null;
+  $('replay-banner').classList.add('hidden');
+}
+
+function playGuardReplay(replay) {
+  stopReplayAnimation();
+  if (!replay || !Array.isArray(replay.guards) || replay.guards.length === 0) return;
+
+  let cancelled = false;
+  let rafId = null;
+  const timers = [];
+
+  client.replayCancelFn = () => {
+    cancelled = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    for (const t of timers) clearTimeout(t);
+  };
+
+  const sleep = (ms) =>
+    new Promise((resolve) => {
+      const id = setTimeout(() => resolve(), ms);
+      timers.push(id);
+    });
+
+  const animateFrame = (durationMs, onProgress) =>
+    new Promise((resolve) => {
+      const start = performance.now();
+      const tick = (now) => {
+        if (cancelled) return resolve();
+        const t = Math.min(1, (now - start) / durationMs);
+        onProgress(t);
+        if (t < 1) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          resolve();
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+    });
+
+  const run = async () => {
+    $('replay-banner').classList.remove('hidden');
+
+    // Initialize both guards at their STARTING position for this round
+    const guardPos = {};
+    const trails = [];
+    const revealedNoiseTokens = [];
+
+    for (const g of replay.guards) {
+      const startId = g.path[0];
+      const nd = NODE_BY_ID[startId];
+      if (!nd) continue;
+      let initAngle = 90;
+      if (g.path.length >= 2) {
+        const nd2 = NODE_BY_ID[g.path[1]];
+        if (nd2) initAngle = Math.round((Math.atan2(nd2.y - nd.y, nd2.x - nd.x) * 180) / Math.PI);
+      }
+      guardPos[g.id] = { x: nd.x, y: nd.y, angle: initAngle, nodeId: startId };
+    }
+
+    const redraw = (extra = {}) => {
+      if (cancelled || !client.state) return;
+      client.replayOverlay = {
+        guardPos: { ...guardPos },
+        trails: trails.map((tr) => ({ ...tr, points: [...tr.points] })),
+        revealedNoiseTokens: [...revealedNoiseTokens],
+        ...extra
+      };
+      const selfStudent = client.state.students?.find((st) => st.id === client.state.selfId);
+      const interaction = computeMapInteraction(client.state, selfStudent);
+      renderer.render(client.state, interaction, client.replayOverlay);
+    };
+
+    for (const g of replay.guards) {
+      if (cancelled) return;
+      const trail = { color: g.color, points: [] };
+      const p0 = NODE_BY_ID[g.path[0]];
+      if (p0) trail.points.push({ x: p0.x, y: p0.y });
+      trails.push(trail);
+
+      $('replay-banner-text').textContent = `🎬 第 ${replay.round} 回合重播：${g.name} 正在移動（${g.path.length - 1} 步）…`;
+      redraw({ activeGuardId: g.id });
+
+      for (let i = 0; i < g.path.length - 1; i++) {
+        if (cancelled) return;
+        const a = NODE_BY_ID[g.path[i]];
+        const b = NODE_BY_ID[g.path[i + 1]];
+        if (!a || !b) continue;
+        const angle = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
+
+        sfx.step();
+        await animateFrame(330, (t) => {
+          const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+          const x = a.x + (b.x - a.x) * ease;
+          const y = a.y + (b.y - a.y) * ease;
+          guardPos[g.id] = { x, y, angle, nodeId: t >= 0.5 ? b.id : a.id };
+          trail.points[i + 1] = { x, y };
+          redraw({ activeGuardId: g.id });
+        });
+
+        // Show spot/capture event banner if triggered on this step
+        const stepEv = (g.events || []).find((ev) => ev.stepIndex === i + 1);
+        if (stepEv && !cancelled) {
+          sfx.alert();
+          redraw({
+            activeGuardId: g.id,
+            eventBanner: { x: b.x, y: b.y, text: stepEv.text, type: stepEv.type }
+          });
+          await sleep(550);
+        }
+      }
+
+      if (cancelled) return;
+
+      // Hearing Sonar Wave Phase for this guard!
+      const endPos = guardPos[g.id];
+      if (!g.ranThisTurn && g.listenRoll && endPos) {
+        const heardCount = (g.heardTokens || []).length;
+        const label =
+          heardCount > 0
+            ? `👂 聆聽骰 ${g.listenRoll.total} 格 → 聽到 ${heardCount} 處聲響！`
+            : `👂 聆聽骰 ${g.listenRoll.total} 格（周圍安靜）`;
+        $('replay-banner-text').textContent = `🎬 ${g.name}：${label}`;
+
+        let tokensAdded = false;
+        await animateFrame(950, (t) => {
+          if (t >= 0.4 && !tokensAdded && heardCount > 0) {
+            tokensAdded = true;
+            for (const tk of g.heardTokens) revealedNoiseTokens.push(tk);
+            sfx.noise();
+          }
+          redraw({
+            activeGuardId: g.id,
+            hearingPulse: {
+              x: endPos.x,
+              y: endPos.y,
+              radius: 40 + t * 250,
+              progress: t,
+              label,
+              heardCount
+            }
+          });
+        });
+        await sleep(320);
+      } else if (endPos) {
+        const label = `🏃 ${g.name} 奔跑追捕（本回合未聆聽）`;
+        $('replay-banner-text').textContent = `🎬 ${label}`;
+        redraw({
+          activeGuardId: g.id,
+          eventBanner: { x: endPos.x, y: endPos.y, text: '🏃 奔跑中（無法聽聲）', type: 'spotted' }
+        });
+        await sleep(620);
+      }
+    }
+
+    if (!cancelled) {
+      stopReplayAnimation();
+      renderGame();
+    }
+  };
+
+  run();
 }
 
 // ========================
@@ -293,30 +482,50 @@ function renderLobby() {
     btn.classList.toggle('active', btn.dataset.role === (me?.preferredRole || 'auto'));
   });
 
-  const roleNames = { auto: '隨機', student: '想當學生 🌙', guard: '想當宿管 🔦' };
+  const roleNames = { auto: '隨機', student: '學生 🌙', guard: '宿管 🔦' };
   const listEl = $('lobby-player-list');
   listEl.innerHTML = '';
   for (const p of s.players) {
     const li = document.createElement('li');
     li.className = 'player-item';
+    const hostControlsHtml = isHost
+      ? `<div class="host-role-pills">
+          <button class="mini-role-btn ${p.preferredRole === 'auto' ? 'active' : ''}" data-assign-id="${p.id}" data-assign-role="auto" title="隨機">🎲</button>
+          <button class="mini-role-btn ${p.preferredRole === 'student' ? 'active-student' : ''}" data-assign-id="${p.id}" data-assign-role="student">🌙學生</button>
+          <button class="mini-role-btn ${p.preferredRole === 'guard' ? 'active-guard' : ''}" data-assign-id="${p.id}" data-assign-role="guard">🔦宿管</button>
+          ${p.isBot ? `<button class="btn btn-ghost btn-xs" data-remove-bot="${p.id}">✕</button>` : ''}
+        </div>`
+      : `<div style="display:flex;align-items:center;gap:6px;">
+          <span class="tag tag-role">${roleNames[p.preferredRole] || '隨機'}</span>
+        </div>`;
+
     li.innerHTML = `
       <div class="player-item-left">
         <span>${escapeHtml(p.name)}${p.id === s.selfId ? ' (你)' : ''}</span>
         ${p.isHost ? '<span class="tag tag-host">房主</span>' : ''}
         ${p.isBot ? '<span class="tag tag-bot">電腦</span>' : ''}
       </div>
-      <div style="display:flex;align-items:center;gap:6px;">
-        <span class="tag tag-role">${roleNames[p.preferredRole] || '隨機'}</span>
-        ${isHost && p.isBot ? `<button class="btn btn-ghost btn-xs" data-remove-bot="${p.id}">✕</button>` : ''}
-      </div>
+      ${hostControlsHtml}
     `;
     listEl.appendChild(li);
   }
+
+  listEl.querySelectorAll('[data-assign-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      send({
+        type: 'host_assign_role',
+        targetPlayerId: btn.dataset.assignId,
+        role: btn.dataset.assignRole
+      });
+    });
+  });
 
   listEl.querySelectorAll('[data-remove-bot]').forEach((btn) => {
     btn.addEventListener('click', () => send({ type: 'remove_bot', botId: btn.dataset.removeBot }));
   });
 
+  $('btn-host-randomize').classList.toggle('hidden', !isHost || s.players.length < 2);
+  $('host-assign-hint').classList.toggle('hidden', !isHost);
   $('host-bot-controls').classList.toggle('hidden', !isHost || s.players.length >= 8);
   $('btn-start-game').classList.toggle('hidden', !isHost);
   $('lobby-wait-msg').classList.toggle('hidden', isHost);
@@ -400,8 +609,10 @@ function renderGame() {
 
   renderStatusBanner(s, selfStudent);
 
+  $('btn-replay-guard').classList.toggle('hidden', !s.lastGuardReplay);
+
   const interaction = computeMapInteraction(s, selfStudent);
-  renderer.render(s, interaction);
+  renderer.render(s, interaction, client.replayOverlay);
 
   renderActionDock(s, selfStudent);
   renderLogs(s);
@@ -920,9 +1131,24 @@ document.querySelectorAll('#role-selector .role-btn').forEach((btn) => {
   btn.addEventListener('click', () => send({ type: 'set_role', preferredRole: btn.dataset.role }));
 });
 
+$('btn-host-randomize').addEventListener('click', () => {
+  send({ type: 'host_randomize_roles' });
+  sfx.step();
+});
 $('btn-add-bot-student').addEventListener('click', () => send({ type: 'add_bot', preferredRole: 'student' }));
 $('btn-add-bot-guard').addEventListener('click', () => send({ type: 'add_bot', preferredRole: 'guard' }));
 $('btn-start-game').addEventListener('click', () => send({ type: 'start_game' }));
+
+// Replay Controls
+$('btn-skip-replay').addEventListener('click', () => {
+  stopReplayAnimation();
+  renderGame();
+});
+$('btn-replay-guard').addEventListener('click', () => {
+  if (client.state?.lastGuardReplay) {
+    playGuardReplay(client.state.lastGuardReplay);
+  }
+});
 
 // Map Zoom & Focus Controls
 $('btn-focus-me').addEventListener('click', () => {
@@ -930,10 +1156,10 @@ $('btn-focus-me').addEventListener('click', () => {
   if (!s) return;
   if (s.selfTeam === 'student') {
     const me = s.students.find((st) => st.id === s.selfId);
-    if (me?.nodeId) renderer.focusOnNode(me.nodeId, 520);
+    if (me?.nodeId) renderer.focusOnNode(me.nodeId, 820);
   } else if (s.selfTeam === 'guard') {
     const g = s.guards.find((x) => x.id === client.activeGuardId) || s.guards[0];
-    if (g?.nodeId) renderer.focusOnNode(g.nodeId, 540);
+    if (g?.nodeId) renderer.focusOnNode(g.nodeId, 860);
   }
 });
 $('btn-zoom-in').addEventListener('click', () => renderer.zoom(0.8));

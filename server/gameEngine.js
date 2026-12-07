@@ -52,6 +52,7 @@ export class DormCurfewGame {
 
     this.noiseTokens = []; // [{ id, nodeId, guardId, guardName, sourceLabel, round }]
     this.vanishedTokens = []; // [{ id, studentId, studentName, color, nodeId, nextNodeId, round }]
+    this.lastGuardReplay = null; // Animation replay data for end-of-round guard movement & hearing
     this.guardCaptureScore = 0;
     this.guardCaptureTarget = 4;
 
@@ -156,6 +157,55 @@ export class DormCurfewGame {
     return { ok: true };
   }
 
+  /**
+   * 房主直接指定任何玩家的陣營（宿管最多 2 位）
+   */
+  hostAssignRole(requesterId, targetPlayerId, role) {
+    if (this.phase !== 'lobby') return { ok: false, error: '僅能在大廳指定陣營' };
+    if (requesterId !== this.hostPlayerId) return { ok: false, error: '只有房主可以指定玩家陣營' };
+    if (!['auto', 'guard', 'student'].includes(role)) return { ok: false, error: '無效的陣營選項' };
+
+    const target = this.players.get(targetPlayerId);
+    if (!target) return { ok: false, error: '找不到該玩家' };
+
+    if (role === 'guard' && target.preferredRole !== 'guard') {
+      const currentGuards = [...this.players.values()].filter((p) => p.preferredRole === 'guard').length;
+      const maxGuards = this.players.size >= 4 ? 2 : 1;
+      if (currentGuards >= maxGuards) {
+        return { ok: false, error: `目前人數最多指定 ${maxGuards} 位宿管（4 人以上可設 2 位）` };
+      }
+    }
+
+    target.preferredRole = role;
+    const roleLabel = role === 'guard' ? '宿管 🔦' : role === 'student' ? '學生 🌙' : '隨機 🎲';
+    this.addLog(`👑 房主將 ${target.name} 指定為「${roleLabel}」`);
+    this.updatedAt = Date.now();
+    return { ok: true };
+  }
+
+  /**
+   * 房主一鍵隨機分配全體玩家的陣營（清楚顯示在廳內，開局前仍可微調）
+   */
+  hostRandomizeRoles(requesterId) {
+    if (this.phase !== 'lobby') return { ok: false, error: '僅能在大廳隨機分配' };
+    if (requesterId !== this.hostPlayerId) return { ok: false, error: '只有房主可以一鍵隨機分配' };
+    const all = [...this.players.values()];
+    if (all.length < MIN_PLAYERS) {
+      return { ok: false, error: `至少需要 ${MIN_PLAYERS} 位玩家才能隨機分配` };
+    }
+
+    const shuffled = shuffle(all, this.rng);
+    const guardCount = all.length >= 7 ? 2 : 1;
+    shuffled.forEach((p, idx) => {
+      p.preferredRole = idx < guardCount ? 'guard' : 'student';
+    });
+
+    const guardNames = shuffled.slice(0, guardCount).map((p) => p.name).join('、');
+    this.addLog(`🎲 房主一鍵隨機分配完成！宿管：${guardNames}（其餘為偷溜學生）`, 'phase');
+    this.updatedAt = Date.now();
+    return { ok: true };
+  }
+
   startGame(requesterId) {
     if (this.phase !== 'lobby') return { ok: false, error: '遊戲已開始' };
     if (requesterId && this.hostPlayerId && requesterId !== this.hostPlayerId) {
@@ -217,6 +267,8 @@ export class DormCurfewGame {
         listening: true,
         lastListenRoll: null,
         finishedTurn: false,
+        turnPath: ['OFFICE_W'],
+        turnEvents: [],
         blessing: { ...guardBlessPool[0], used: false },
         patrolHint: PATROL_HINTS.chief
       },
@@ -237,15 +289,16 @@ export class DormCurfewGame {
         listening: true,
         lastListenRoll: null,
         finishedTurn: false,
+        turnPath: ['OFFICE_E'],
+        turnEvents: [],
         blessing: { ...guardBlessPool[1 % guardBlessPool.length], used: false },
         patrolHint: PATROL_HINTS.warden
       }
     ];
 
-    // Assign each student a UNIQUE dorm, UNIQUE colored key, UNIQUE contraband wish, and 1 Blessing!
-    const dormNodes = shuffle(NODES.filter((n) => n.role === 'dorm'), this.rng);
-    const keysPool = shuffle(KEYS, this.rng);
-    const wishesPool = shuffle(WISHES, this.rng);
+    // Smartly pair (Dorm, Colored Key, Contraband Wish) so EVERY student gets a fair 26–35 step cross-campus adventure (8–10 rounds!)
+    const dormNodes = shuffle(NODES.filter((n) => n.role === 'dorm'), this.rng).slice(0, studentPlayers.length);
+    const { keysPool, wishesPool } = this._selectBalancedMissions(dormNodes);
     const blessPool = shuffle(STUDENT_BLESSINGS, this.rng);
 
     studentPlayers.forEach((sp, idx) => {
@@ -280,6 +333,7 @@ export class DormCurfewGame {
 
     this.noiseTokens = [];
     this.vanishedTokens = [];
+    this.lastGuardReplay = null;
     this.guardCaptureScore = 0;
     this.guardCaptureTarget = Math.max(2, allPlayers.length);
     this.round = 1;
@@ -294,6 +348,55 @@ export class DormCurfewGame {
       'phase'
     );
     return { ok: true };
+  }
+
+  /**
+   * 智慧跨區配對「寢室 ↔ 顏色鑰匙 ↔ 違禁品」：
+   * 確保每位學生的最短來回總步數至少達 26–35 步（正常潛行約 8–10 回合勝出），
+   * 同時保留每局不同的隨機變化！
+   */
+  _selectBalancedMissions(dormNodes) {
+    const remKeys = shuffle(KEYS, this.rng);
+    const remWishes = shuffle(WISHES, this.rng);
+    const keysPool = [];
+    const wishesPool = [];
+
+    for (const dorm of dormNodes) {
+      let bestPair = null;
+      let bestScore = -1;
+      const goodPairs = [];
+
+      for (let ki = 0; ki < remKeys.length; ki++) {
+        const k = remKeys[ki];
+        const p1 = findShortestPath(dorm.id, k.nodeId, false);
+        if (!p1) continue;
+        const d1 = p1.length - 1;
+        for (let wi = 0; wi < remWishes.length; wi++) {
+          const w = remWishes[wi];
+          const p2 = findShortestPath(k.nodeId, w.nodeId, true);
+          const p3 = findShortestPath(w.nodeId, dorm.id, true);
+          if (!p2 || !p3) continue;
+          const total = d1 + (p2.length - 1) + (p3.length - 1);
+          if (total >= 26 && total <= 36) {
+            goodPairs.push({ ki, wi, total });
+          }
+          if (total > bestScore) {
+            bestScore = total;
+            bestPair = { ki, wi, total };
+          }
+        }
+      }
+
+      const chosen =
+        goodPairs.length > 0
+          ? goodPairs[Math.floor(this.rng() * goodPairs.length)]
+          : bestPair || { ki: 0, wi: 0 };
+
+      keysPool.push(remKeys.splice(chosen.ki, 1)[0]);
+      wishesPool.push(remWishes.splice(chosen.wi, 1)[0]);
+    }
+
+    return { keysPool, wishesPool };
   }
 
   getStudents() {
@@ -630,6 +733,8 @@ export class DormCurfewGame {
       g.ranThisTurn = false;
       g.lastListenRoll = null;
       g.finishedTurn = false;
+      g.turnPath = [g.nodeId];
+      g.turnEvents = [];
     }
     this.addLog(`🔦 第 ${this.round} 回合・宿管巡邏開始！（每位須走 3–4 步步行聆聽，或 5–6 步奔跑追捕）`, 'phase');
   }
@@ -691,6 +796,8 @@ export class DormCurfewGame {
       guard.facingAngle = computeFacingAngle(a, b, guard.facingAngle);
       guard.nodeId = b;
       guard.stepsUsed += 1;
+      if (!guard.turnPath) guard.turnPath = [a];
+      guard.turnPath.push(b);
       if (guard.stepsUsed > walkMax) {
         guard.ranThisTurn = true;
       }
@@ -701,10 +808,12 @@ export class DormCurfewGame {
         if (s.nodeId === guard.nodeId && s.nodeId !== s.dormNodeId && !s.caught) {
           this._captureStudent(guard, s, '當場抓獲');
           capturedEvents.push(s.name);
+          guard.turnEvents.push({ stepIndex: guard.turnPath.length - 1, type: 'captured', text: `🚨 抓獲 ${s.name}！` });
         } else if (!s.visible && vision.visibleNodes.has(s.nodeId)) {
           s.visible = true;
           this.vanishedTokens = this.vanishedTokens.filter((v) => v.studentId !== s.id);
           spottedEvents.push({ name: s.name, nodeLabel: NODE_BY_ID[s.nodeId].label });
+          guard.turnEvents.push({ stepIndex: guard.turnPath.length - 1, type: 'spotted', text: `🔦 發現 ${s.name}！` });
           this.addLog(`🔦 ${guard.name} 在 ${NODE_BY_ID[s.nodeId].label} 發現了 ${s.name}！`, 'alert');
         }
       }
@@ -849,6 +958,25 @@ export class DormCurfewGame {
 
     this.addLog(`👂 階段 2d 巡邏聆聽：${listenSummaries.join('｜')}`, this.noiseTokens.length > 0 ? 'warn' : 'info');
 
+    // Save end-of-round Guard Movement & Hearing Replay Snapshot for animated playback on every client!
+    this.lastGuardReplay = {
+      id: createId('rep', this.rng),
+      round: this.round,
+      guards: this.guards.map((g) => ({
+        id: g.id,
+        name: g.name,
+        avatar: g.avatar,
+        color: g.color,
+        path: g.turnPath && g.turnPath.length > 0 ? [...g.turnPath] : [g.nodeId],
+        events: g.turnEvents ? [...g.turnEvents] : [],
+        ranThisTurn: g.ranThisTurn,
+        listenRoll: g.lastListenRoll,
+        heardTokens: this.noiseTokens
+          .filter((n) => n.guardId === g.id)
+          .map((n) => ({ id: n.id, nodeId: n.nodeId, sourceLabel: n.sourceLabel }))
+      }))
+    };
+
     // Phase 3: Advance round marker
     if (this.round >= MAX_ROUNDS) {
       this.phase = 'finished';
@@ -874,6 +1002,7 @@ export class DormCurfewGame {
     this.guards = [];
     this.noiseTokens = [];
     this.vanishedTokens = [];
+    this.lastGuardReplay = null;
     this.guardCaptureScore = 0;
     this.winner = null;
     for (const p of this.players.values()) {
@@ -983,6 +1112,7 @@ export class DormCurfewGame {
       visibleNodes: [...allGuardsVision.visibleNodes],
       noiseTokens: this.noiseTokens,
       vanishedTokens: this.vanishedTokens,
+      lastGuardReplay: this.lastGuardReplay,
       logs: this.logs,
       winner: this.winner
     };

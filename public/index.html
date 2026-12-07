@@ -79,8 +79,12 @@
         <div class="panel-card">
           <div class="panel-title-row">
             <h2>房間玩家 <span id="lobby-player-count">(0/8)</span></h2>
-            <button id="btn-open-rules-lobby" class="btn btn-ghost btn-xs">📖 規則</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button id="btn-host-randomize" class="btn btn-amber btn-xs hidden">🎲 一鍵隨機分配</button>
+              <button id="btn-open-rules-lobby" class="btn btn-ghost btn-xs">📖 規則</button>
+            </div>
           </div>
+          <div id="host-assign-hint" class="hint-text hidden" style="margin-bottom:8px;">👑 房主可直接點選每位玩家右側按鈕，指定誰當宿管／學生，或按「一鍵隨機分配」</div>
           <ul id="lobby-player-list" class="player-list"></ul>
 
           <div id="host-bot-controls" class="bot-controls hidden">
@@ -120,8 +124,15 @@
       <main class="map-stage" id="map-stage">
         <div id="map-svg-wrapper" class="map-svg-wrapper"></div>
 
+        <!-- Replay Animation Banner -->
+        <div id="replay-banner" class="replay-banner hidden">
+          <span id="replay-banner-text">🎬 正在重播宿管巡邏…</span>
+          <button id="btn-skip-replay" class="btn btn-ghost btn-xs">跳過 ⏭</button>
+        </div>
+
         <!-- Floating Map Controls -->
         <div class="map-floating-controls">
+          <button id="btn-replay-guard" class="map-ctrl-btn hidden" title="重播上輪宿管巡邏">🎬</button>
           <button id="btn-focus-me" class="map-ctrl-btn" title="聚焦自己">🎯</button>
           <button id="btn-zoom-in" class="map-ctrl-btn" title="放大">＋</button>
           <button id="btn-zoom-out" class="map-ctrl-btn" title="縮小">－</button>

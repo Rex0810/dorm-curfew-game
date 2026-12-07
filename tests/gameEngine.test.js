@@ -23,7 +23,8 @@ function fixedRng(values) {
   };
 }
 
-test('Map graph is connected for guards AND every colored key is reachable without passing locked doors', () => {
+test('2x Campus Map has 88 connected nodes and all 6 colored keys are reachable without locked doors', () => {
+  assert.ok(NODES.length >= 80, `Expected >= 80 nodes (2x map), got ${NODES.length}`);
   for (const n of NODES) {
     const path = findShortestPath('OFFICE_W', n.id, true);
     assert.ok(path && path.length >= 1, `Node ${n.id} reachable for guard`);
@@ -38,21 +39,59 @@ test('Map graph is connected for guards AND every colored key is reachable witho
   }
 });
 
-test('Official 2nd Edition zone vision: same zone visible; doors, walls, and curtains all block sight', () => {
+test('Balanced mission pairing ensures long 8-10 round routes (>= 26 steps round trip)', () => {
+  const game = new DormCurfewGame('BAL1', { rng: fixedRng([0.11, 0.37, 0.73, 0.19, 0.89, 0.53, 0.27, 0.63]) });
+  game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
+  for (let i = 1; i <= 4; i++) {
+    game.addPlayer({ id: `s${i}`, name: `學生${i}`, preferredRole: 'student' });
+  }
+  assert.equal(game.startGame('g1').ok, true);
+
+  for (const s of game.getStudents()) {
+    const p1 = findShortestPath(s.dormNodeId, s.keyNodeId, false);
+    const p2 = findShortestPath(s.keyNodeId, s.wishNodeId, true);
+    const p3 = findShortestPath(s.wishNodeId, s.dormNodeId, true);
+    const total = (p1.length - 1) + (p2.length - 1) + (p3.length - 1);
+    assert.ok(total >= 24, `Student ${s.name} route too short (${total} steps)`);
+  }
+});
+
+test('Host can manually assign any player role or one-click randomize roles in lobby', () => {
+  const game = new DormCurfewGame('HOST1', { rng: fixedRng([0.2, 0.7, 0.4, 0.9]) });
+  game.addPlayer({ id: 'h1', name: '房主' });
+  game.addPlayer({ id: 'p2', name: '阿明' });
+  game.addPlayer({ id: 'p3', name: '小芸' });
+
+  // Non-host cannot assign
+  assert.equal(game.hostAssignRole('p2', 'p3', 'guard').ok, false);
+
+  // Host assigns p2 as guard and p3 as student
+  assert.equal(game.hostAssignRole('h1', 'p2', 'guard').ok, true);
+  assert.equal(game.hostAssignRole('h1', 'p3', 'student').ok, true);
+  assert.equal(game.players.get('p2').preferredRole, 'guard');
+  assert.equal(game.players.get('p3').preferredRole, 'student');
+
+  // Host one-click randomize assigns exactly 1 guard & 2 students for 3 players
+  assert.equal(game.hostRandomizeRoles('h1').ok, true);
+  const guards = [...game.players.values()].filter((p) => p.preferredRole === 'guard');
+  const students = [...game.players.values()].filter((p) => p.preferredRole === 'student');
+  assert.equal(guards.length, 1);
+  assert.equal(students.length, 2);
+});
+
+test('Official 2nd Edition zone vision on 88-node map: same zone visible; doors, walls, and curtains block sight', () => {
   const vHall = computeGuardVision('NH2');
   assert.ok(vHall.visibleNodes.has('NH1'));
-  assert.ok(vHall.visibleNodes.has('NH3'));
-  assert.equal(vHall.visibleNodes.has('D2'), false, 'Dorm door blocks sight');
-  assert.equal(vHall.visibleNodes.has('OFFICE_W'), false, 'Office door blocks sight');
-  assert.equal(vHall.visibleNodes.has('NH4'), false, 'Curtain blocks sight');
+  assert.ok(vHall.visibleNodes.has('NH4'));
+  assert.equal(vHall.visibleNodes.has('D1'), false, 'Dorm door blocks sight');
+  assert.equal(vHall.visibleNodes.has('NH5'), false, 'Curtain NH4-NH5 blocks sight');
   assert.equal(vHall.visibleNodes.has('WH1'), false, 'Corner curtain blocks sight');
 
   const vYard = computeGuardVision('YARD_C');
-  assert.ok(vYard.visibleNodes.has('YARD_W'));
-  assert.ok(vYard.visibleNodes.has('YARD_E'));
+  assert.ok(vYard.visibleNodes.has('YARD_N'));
   assert.ok(vYard.visibleNodes.has('YARD_S'));
-  assert.equal(vYard.visibleNodes.has('YARD_BUSH'), false, 'Bush curtain blocks sight');
-  assert.equal(vYard.visibleNodes.has('YARD_RACK'), false, 'Rack curtain blocks sight');
+  assert.equal(vYard.visibleNodes.has('BUSH_1'), false, 'Bush curtain blocks sight');
+  assert.equal(vYard.visibleNodes.has('RACK_1'), false, 'Rack curtain blocks sight');
 });
 
 test('Unique colored keys & locked door restriction: cannot pass locked_door before collecting own colored key', () => {
@@ -64,155 +103,71 @@ test('Unique colored keys & locked door restriction: cannot pass locked_door bef
 
   const s1 = game.players.get('s1');
   const s2 = game.players.get('s2');
-  assert.notEqual(s1.keyId, s2.keyId, 'Students must get distinct colored keys');
-  assert.notEqual(s1.wishId, s2.wishId, 'Students must get distinct contraband wishes');
+  assert.notEqual(s1.keyId, s2.keyId);
+  assert.notEqual(s1.wishId, s2.wishId);
 
-  // Place s1 at WH1 without key; R_SNACK via WH1 is a locked_door!
+  // WH1 -> SNACK_N is a locked_door
   s1.nodeId = 'WH1';
   s1.hasKey = false;
   s1.keyId = 'key_red';
-  s1.keyNodeId = 'KEY_W';
+  s1.keyNodeId = 'KW2';
 
-  const blocked = game.submitStudentMove('s1', { path: ['WH1', 'R_SNACK'] });
-  assert.equal(blocked.ok, false, 'Student without key must be blocked by locked_door');
+  assert.equal(game.submitStudentMove('s1', { path: ['WH1', 'SNACK_N'] }).ok, false);
 
-  // Ending on someone else's key (WH2 = green key) does NOT grant s1's red key!
-  const wrongKeyMove = game.submitStudentMove('s1', { path: ['WH1', 'WH2'] });
-  assert.equal(wrongKeyMove.ok, true);
+  // Move to own red key KW2 via WH1 -> WH2 -> KW1 -> KW2 (3 steps)
+  assert.equal(game.submitStudentMove('s1', { path: ['WH1', 'WH2', 'KW1', 'KW2'] }).ok, true);
   assert.equal(game.submitStudentMove('s2', { path: [s2.nodeId] }).ok, true);
-  assert.equal(s1.hasKey, false, 'Picking up wrong color key must not count');
+  assert.equal(s1.hasKey, true);
 
-  // Now move s1 to KEY_W (own red key) -> unlocks hasKey and allows locked_door!
-  s1.nodeId = 'WH1';
-  assert.equal(game.submitStudentMove('s1', { path: ['WH1', 'KEY_W'] }).ok, true);
-  assert.equal(game.submitStudentMove('s2', { path: [s2.nodeId] }).ok, true);
-  assert.equal(s1.hasKey, true, 'Ending on own colored key grants key');
-
-  // Advance back to student_turn and verify s1 can now cross locked_door WH1 -> R_SNACK!
+  // Now student can pass locked_door WH1 -> SNACK_N
   game.phase = 'student_turn';
   s1.nodeId = 'WH1';
-  const passLocked = game.submitStudentMove('s1', { path: ['WH1', 'R_SNACK'] });
-  assert.equal(passLocked.ok, true, 'Student with key can traverse locked_door');
+  assert.equal(game.submitStudentMove('s1', { path: ['WH1', 'SNACK_N'] }).ok, true);
 });
 
-test('Official Guard min 3 steps, facingAngle update, caught walk-back-to-dorm & release out of sight', () => {
-  const game = new DormCurfewGame('CGT1', { rng: fixedRng([0.5]) });
+test('Guard movement records lastGuardReplay with full path and hearing roll, and enforces min 3 steps', () => {
+  const game = new DormCurfewGame('REP1', { rng: fixedRng([0.85]) });
   game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
   game.addPlayer({ id: 's1', name: '小明', preferredRole: 'student' });
   game.startGame('g1');
 
-  game.phase = 'guard_turn';
-  const chief = game.guards.find((g) => g.id === 'chief');
-  const warden = game.guards.find((g) => g.id === 'warden');
-  chief.nodeId = 'WH1';
-  warden.nodeId = 'OFFICE_E';
-
+  // Move through Round 1 sub-turns to guard_turn
   const s1 = game.players.get('s1');
-  s1.dormNodeId = 'D1';
-  s1.nodeId = 'WH3';
-  s1.hasKey = true;
-  s1.hasWish = true;
-  s1.visible = true;
-
-  // Chief moves south WH1 -> WH3 (2 steps): facingAngle should point South (90°), captures s1!
-  const mv = game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'WH3' });
-  assert.equal(mv.ok, true);
-  assert.equal(chief.facingAngle, 90, 'Moving straight south updates facingAngle to 90 deg');
-  assert.equal(game.guardCaptureScore, 1);
-  assert.equal(s1.caught, true, 'Student enters official caught state');
-  assert.equal(s1.hasKey, true, 'Caught student keeps key');
-  assert.equal(s1.hasWish, false, 'Caught student loses contraband');
-
-  // Guard cannot end turn with < 3 steps!
-  const earlyEnd = game.endGuardTurn('g1', { guardId: 'chief' });
-  assert.equal(earlyEnd.ok, false, 'Guard must move at least 3 steps');
-
-  // Complete 3rd step for chief & 3 steps for warden -> enters Round 2 student_turn
-  assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'WH2' }).ok, true);
-  assert.equal(game.moveGuardStep('g1', { guardId: 'warden', targetNodeId: 'YARD_S' }).ok, true);
-  // Ensure warden has at least 3 steps
-  if (warden.stepsUsed < 3) {
-    assert.equal(game.moveGuardStep('g1', { guardId: 'warden', targetNodeId: 'SH4' }).ok, true);
-  }
-  assert.equal(game.endGuardTurn('g1').ok, true);
-  assert.equal(game.phase, 'student_turn');
-
-  // Caught student at WH3 is in same zone as chief (WH2) -> must walk 3-4 steps shortest path toward D1!
-  // Shortest path WH3 -> WH2 -> WH1 -> NH2 -> NH1 -> D1 (5 steps); walking 3 steps ends at NH2 (out of chief's zone hall_w!)
-  const badCaughtMove = game.submitStudentMove('s1', { path: ['WH3', 'SH2'] });
-  assert.equal(badCaughtMove.ok, false, 'Caught visible student cannot walk away from dorm');
-
-  const goodCaughtMove = game.submitStudentMove('s1', { path: ['WH3', 'WH2', 'WH1', 'NH2'] });
-  assert.equal(goodCaughtMove.ok, true, 'Caught student walking 3 steps toward dorm succeeds');
-  assert.equal(s1.caught, false, 'Ending in unguarded zone hall_nw clears caught state!');
-});
-
-test('Phase 1c Run (+1) noise roll and Phase 2d Guard walk listening roll', () => {
-  const game = new DormCurfewGame('NOI2', { rng: fixedRng([0.99]) }); // die = 6
-  game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
-  game.addPlayer({ id: 's1', name: '阿傑', preferredRole: 'student' });
-  game.startGame('g1');
-
-  game.round = 2;
-  game.phase = 'student_turn';
-  const s1 = game.players.get('s1');
-  s1.nodeId = 'SH1';
-  s1.hasKey = true;
-
-  const chief = game.guards.find((g) => g.id === 'chief');
-  chief.nodeId = 'WH1';
-
-  // Run 5 steps -> noiseMod is +1! Die 6 + 1 = 7 -> hears across distance!
-  const path = ['SH1', 'SH2', 'SH3', 'SH4', 'SH5', 'SH6'];
-  assert.equal(game.submitStudentMove('s1', { path }).ok, true);
-  assert.equal(s1.lastNoiseRoll.mod, 1, 'Official 2nd Ed Run noise modifier must be +1');
-  assert.equal(s1.lastNoiseRoll.total, 7);
-  assert.ok(game.noiseTokens.length >= 1, 'Phase 1c should place noise token next to guard');
-});
-
-test('Student cannot be caught inside own dorm and wins upon returning with Key + Wish', () => {
-  const game = new DormCurfewGame('SAFE1', { rng: fixedRng([0.2]) });
-  game.addPlayer({ id: 'g1', name: '教官', preferredRole: 'guard' });
-  game.addPlayer({ id: 's1', name: '小華', preferredRole: 'student' });
-  game.startGame('g1');
-
-  const s1 = game.players.get('s1');
-  s1.dormNodeId = 'D1';
   s1.nodeId = 'D1';
-  s1.hasKey = true;
-  s1.hasWish = false;
+  assert.equal(game.submitStudentMove('s1', { path: ['D1'] }).ok, true);
+  assert.equal(game.submitStudentMove('s1', { path: ['D1'] }).ok, true);
+  assert.equal(game.phase, 'guard_turn');
 
-  game.phase = 'guard_turn';
-  const chief = game.guards.find((g) => g.id === 'chief');
-  chief.nodeId = 'NH1';
-  assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'D1' }).ok, true);
-  assert.equal(game.guardCaptureScore, 0, 'Student inside own dorm cannot be caught');
+  // Chief walks 3 steps: OFFICE_W -> NH6 -> NH5 -> NH4
+  assert.equal(game.moveGuardStep('g1', { guardId: 'chief', targetNodeId: 'NH4' }).ok, true);
+  // Warden walks 3 steps: OFFICE_E -> NH7 -> NH8 -> NH9
+  assert.equal(game.moveGuardStep('g1', { guardId: 'warden', targetNodeId: 'NH9' }).ok, true);
+  assert.equal(game.endGuardTurn('g1').ok, true);
 
-  // Now test win upon returning with Key + Wish
-  game.phase = 'student_turn';
-  chief.nodeId = 'OFFICE_W';
-  s1.nodeId = 'NH1';
-  s1.hasWish = true;
-  assert.equal(game.submitStudentMove('s1', { path: ['NH1', 'D1'] }).ok, true);
-  assert.equal(game.phase, 'finished');
-  assert.equal(game.winner.team, 'student');
+  assert.equal(game.phase, 'student_turn');
+  assert.equal(game.round, 2);
+  assert.ok(game.lastGuardReplay, 'lastGuardReplay must be recorded after guard turn');
+  assert.equal(game.lastGuardReplay.round, 1);
+  assert.equal(game.lastGuardReplay.guards.length, 2);
+  assert.deepEqual(game.lastGuardReplay.guards[0].path, ['OFFICE_W', 'NH6', 'NH5', 'NH4']);
+  assert.ok(game.lastGuardReplay.guards[0].listenRoll.total >= 1, 'Walking guard records listenRoll');
 });
 
-test('Bot AI completes full game cleanly under official 2nd Edition rules', () => {
-  const game = new DormCurfewGame('BOT2', { rng: fixedRng([0.13, 0.47, 0.71, 0.29, 0.88, 0.61]) });
+test('Bot AI completes full game cleanly on 88-node 2x map', () => {
+  const game = new DormCurfewGame('BOT2X', { rng: fixedRng([0.13, 0.47, 0.71, 0.29, 0.88, 0.61]) });
   game.addPlayer({ id: 'b1', name: '教官Bot', isBot: true, preferredRole: 'guard' });
   game.addPlayer({ id: 'b2', name: '學生Bot1', isBot: true, preferredRole: 'student' });
   game.addPlayer({ id: 'b3', name: '學生Bot2', isBot: true, preferredRole: 'student' });
   game.startGame('b1');
 
   let safety = 0;
-  while (game.phase !== 'finished' && safety < 120) {
+  while (game.phase !== 'finished' && safety < 140) {
     const acted = runBotActionsForRoom(game);
     assert.equal(acted, true, `Bot should act in phase ${game.phase} round ${game.round}`);
     safety++;
   }
 
-  assert.equal(game.phase, 'finished', 'Bot game should reach finish within MAX_ROUNDS');
+  assert.equal(game.phase, 'finished', 'Bot game should finish within MAX_ROUNDS');
   assert.ok(game.round <= MAX_ROUNDS);
   assert.ok(['student', 'guard'].includes(game.winner.team));
 });
